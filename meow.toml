@@ -3164,3 +3164,855 @@ stamp = "build/.stamps/jit-probe"
 run = [["python3", "-B", "tests/test_webcore_patches.py"]]
 inputs = ["core/patches/*", "tests/test_webcore_patches.py"]
 stamp = "build/.stamps/webcore-patches-test"
+
+# the whatsapp fork: one hidden page of web.whatsapp.com under native chat screens, arm64 for ios 12 (docs/whatsapp.md).
+# it links the same engine as the browser, so it waits for the same webcore tree. the browser's interface files come
+# along (minus its main) because the screen of the page reuses YZPageView and what that pulls in; dead_strip drops the rest
+#
+#   meow build wa-ipa-arm64
+
+[target.wa-arm64]
+slices = ["arm64"]
+output = "build/arm64/YozoraWA"
+cflags = ["-fno-objc-arc", "-fno-strict-aliasing", "-fno-exceptions", "-fPIE", "-std=gnu17", "-O3", "-DNDEBUG", "-Wall", "-Wextra", "-Werror", "-Icore", "-Icore/core"]
+ldflags = ["-Wl,-search_paths_first", "-Wl,-headerpad_max_install_names", "-Xlinker", "-dead_strip", "-framework", "CoreLocation", "-framework", "SystemConfiguration", "-framework", "Security", "-Wl,-map,build/${slice}/YozoraWA.map", "-framework", "CoreImage", "@build/${slice}/link.rsp"]
+needs = ["webcore-${slice}"]
+strip = true
+entitlements = "wa/wa.entitlements"
+[target.wa-arm64.per_slice.arm64]
+ldflags = ["-Wl,-sdk_version,${SDK_V64_VERSION}"]
+[[target.wa-arm64.src]]
+files = [
+  "app/YZBrowserController.m",
+  "app/YZPageView.m",
+  "app/YZSceneView.m",
+  "app/YZTheme.m",
+  "app/YZMotion.m",
+  "app/YZSystemSheet.m",
+  "app/YZControls.m",
+  "app/YZFavicons.m",
+  "app/YZStore.m",
+  "app/YZTab.m",
+  "app/YZHomeView.m",
+  "app/YZErrorPage.m",
+  "app/YZTabsView.m",
+  "app/YZMenuView.m",
+  "app/YZPopupMenu.m",
+  "app/YZAppIcon.m",
+  "app/YZClassic.m",
+  "app/YZListController.m",
+  "app/YZDownloadsController.m",
+  "app/YZSettings.m",
+  "app/YZSettingsController.m",
+  "app/YZStrings.m",
+  "app/YZLocation.m",
+  "app/YZVideoController.m",
+  "app/YZAccentEditor.m",
+  "app/YZTintPicker.m",
+  "app/YZMascotPreview.m",
+  "app/YZBackground.m",
+  "app/YZHomeBackgroundEditor.m",
+  "app/YZHomeElementsEditor.m",
+  "app/YZVoiceInput.m",
+  "app/YZDnsPopup.m",
+  "app/YZUserscriptsController.m",
+  "app/YZSavedPagesController.m",
+  "app/YZWaveSeekBar.m",
+  "app/YZPlayerViews.m",
+  "app/YZStreamProxy.m",
+  "app/YZUpdate.m",
+  "app/YZUpdateUI.m",
+  "app/YZMediaPlayer.m",
+  "app/YZFindBar.m",
+  "app/YZSheets.m",
+  "app/YZDialog.m",
+  "app/YZErrorPopup.m",
+  "app/YZShape.m",
+  "app/YZLog.m",
+  "app/YZCrash.m",
+  "app/YZLogController.m",
+  "app/YZSystemNotifier.m",
+  "app/YZSitesController.m",
+  "app/YZCertificates.m",
+  "app/YZCertificatesController.m",
+  "app/YZAdblockController.m",
+  "app/YZDebugOverlay.m",
+  "app/YZTranslation.m",
+  "app/YZTranslateBar.m",
+  "app/YZTranslateSheet.m",
+  "app/YZColorPicker.m",
+  "app/YZSplashController.m",
+  "app/YZTabStrip.m",
+  "app/YZTabPager.m",
+  "app/YZTabStack.m",
+  "app/YZSignIn.m",
+  "app/YZPasswords.m",
+  "app/YZPasswordsController.m",
+  "core/yozora_blur.c",
+  "core/yozora_home.c",
+  "core/yozora_password.c",
+  "core/yozora_divdc3.c",
+  "wa/WAMain.m",
+  "wa/WAEngine.m",
+  "wa/WATheme.m",
+  "wa/WALinkController.m",
+  "wa/WAChatsController.m",
+  "wa/WAChatController.m",
+  "wa/WAPageController.m",
+]
+
+[verify.wa-release-arm64]
+file = "build/arm64/YozoraWA"
+slices = ["arm64"]
+min_ios = "5.0"
+signed = true
+allow_dylibs = ["/usr/lib/", "/System/Library/"]
+forbid_dylibs = ["/System/Library/Frameworks/AVFAudio.framework/"]
+needs = ["wa-arm64"]
+
+[ipa.wa-ipa-arm64]
+output = "build/ipa/YozoraWA-arm64.ipa"
+prefix = "Payload/YozoraWA.app"
+needs = ["wa-release-arm64"]
+
+[[ipa.wa-ipa-arm64.file]]
+from = "build/arm64/YozoraWA"
+to = "YozoraWA"
+mode = "755"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "wa/Info.plist"
+to = "Info.plist"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "wa/wa-bridge.js"
+to = "wa-bridge.js"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/ca-bundle.crt"
+to = "ca-bundle.crt"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/LICENSE-Roboto.txt"
+to = "LICENSE-Roboto.txt"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/LICENSE-JetBrainsMono.txt"
+to = "LICENSE-JetBrainsMono.txt"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/JetBrainsMono-Regular.ttf"
+to = "JetBrainsMono-Regular.ttf"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/LICENSE-MaterialSymbols.txt"
+to = "LICENSE-MaterialSymbols.txt"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/NOTICE-Emoji.txt"
+to = "NOTICE-Emoji.txt"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/NOTICE-Noto.txt"
+to = "NOTICE-Noto.txt"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/NOTICE-Readability.txt"
+to = "NOTICE-Readability.txt"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Icon-60.png"
+to = "Icon-60.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Icon-60@2x.png"
+to = "Icon-60@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Icon-60@3x.png"
+to = "Icon-60@3x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Icon-72.png"
+to = "Icon-72.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Icon-72@2x.png"
+to = "Icon-72@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Icon-76.png"
+to = "Icon-76.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Icon-76@2x.png"
+to = "Icon-76@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Icon.png"
+to = "Icon.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Icon@2x.png"
+to = "Icon@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/yozora-error.png"
+to = "yozora-error.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/yozora-error@2x.png"
+to = "yozora-error@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/yozora-error@3x.png"
+to = "yozora-error@3x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/yozora-hero.png"
+to = "yozora-hero.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/yozora-hero@2x.png"
+to = "yozora-hero@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/yozora-sticker.png"
+to = "yozora-sticker.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/yozora-sticker@2x.png"
+to = "yozora-sticker@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/yozora-sticker@3x.png"
+to = "yozora-sticker@3x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Fox-60.png"
+to = "Fox-60.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Fox-60@2x.png"
+to = "Fox-60@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Fox-60@3x.png"
+to = "Fox-60@3x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Fox-72.png"
+to = "Fox-72.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Fox-72@2x.png"
+to = "Fox-72@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Fox-76.png"
+to = "Fox-76.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Fox-76@2x.png"
+to = "Fox-76@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Fox.png"
+to = "Fox.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Fox@2x.png"
+to = "Fox@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/fox-error.png"
+to = "fox-error.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/senko-error.png"
+to = "senko-error.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/fox-error@2x.png"
+to = "fox-error@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/senko-error@2x.png"
+to = "senko-error@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/fox-error@3x.png"
+to = "fox-error@3x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/senko-error@3x.png"
+to = "senko-error@3x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/textures/linen-light.png"
+to = "linen-light.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/textures/linen-light@2x.png"
+to = "linen-light@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/textures/linen-dark.png"
+to = "linen-dark.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/textures/linen-dark@2x.png"
+to = "linen-dark@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/fox-hero.png"
+to = "fox-hero.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/senko-hero.png"
+to = "senko-hero.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/fox-hero@2x.png"
+to = "fox-hero@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/senko-hero@2x.png"
+to = "senko-hero@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/fox-sticker.png"
+to = "fox-sticker.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/senko-sticker.png"
+to = "senko-sticker.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/fox-sticker@2x.png"
+to = "fox-sticker@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/senko-sticker@2x.png"
+to = "senko-sticker@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/fox-sticker@3x.png"
+to = "fox-sticker@3x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/senko-sticker@3x.png"
+to = "senko-sticker@3x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Icon-60.png"
+to = "yozora-original-icons/Icon-60.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Icon-60@2x.png"
+to = "yozora-original-icons/Icon-60@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Icon-60@3x.png"
+to = "yozora-original-icons/Icon-60@3x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Icon-72.png"
+to = "yozora-original-icons/Icon-72.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Icon-72@2x.png"
+to = "yozora-original-icons/Icon-72@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Icon-76.png"
+to = "yozora-original-icons/Icon-76.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Icon-76@2x.png"
+to = "yozora-original-icons/Icon-76@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Icon.png"
+to = "yozora-original-icons/Icon.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/Icon@2x.png"
+to = "yozora-original-icons/Icon@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-animation.png"
+to = "yz-animation.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-arrow-down.png"
+to = "yz-arrow-down.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-arrow-up.png"
+to = "yz-arrow-up.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-back.png"
+to = "yz-back.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-bolt.png"
+to = "yz-bolt.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-bookmarks.png"
+to = "yz-bookmarks.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-brush.png"
+to = "yz-brush.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-bug-report.png"
+to = "yz-bug-report.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-check.png"
+to = "yz-check.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-chevron.png"
+to = "yz-chevron.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-close.png"
+to = "yz-close.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-code.png"
+to = "yz-code.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-cookie.png"
+to = "yz-cookie.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-copy.png"
+to = "yz-copy.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-delete.png"
+to = "yz-delete.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-desktop.png"
+to = "yz-desktop.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-download.png"
+to = "yz-download.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-font.png"
+to = "yz-font.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-forward.png"
+to = "yz-forward.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-hardware.png"
+to = "yz-hardware.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-history.png"
+to = "yz-history.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-image.png"
+to = "yz-image.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-incognito.png"
+to = "yz-incognito.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-info.png"
+to = "yz-info.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-language.png"
+to = "yz-language.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-link.png"
+to = "yz-link.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-lock.png"
+to = "yz-lock.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-duckduckgo.png"
+to = "yz-logo-duckduckgo.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-google.png"
+to = "yz-logo-google.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-yandex.png"
+to = "yz-logo-yandex.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-bluesky.png"
+to = "yz-logo-bluesky.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-discord.png"
+to = "yz-logo-discord.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-duolingo.png"
+to = "yz-logo-duolingo.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-facebook.png"
+to = "yz-logo-facebook.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-github.png"
+to = "yz-logo-github.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-gmail.png"
+to = "yz-logo-gmail.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-instagram.png"
+to = "yz-logo-instagram.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-kinopoisk.png"
+to = "yz-logo-kinopoisk.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-linkedin.png"
+to = "yz-logo-linkedin.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-maildotru.png"
+to = "yz-logo-maildotru.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-netflix.png"
+to = "yz-logo-netflix.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-odnoklassniki.png"
+to = "yz-logo-odnoklassniki.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-openai.png"
+to = "yz-logo-openai.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-pinterest.png"
+to = "yz-logo-pinterest.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-reddit.png"
+to = "yz-logo-reddit.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-soundcloud.png"
+to = "yz-logo-soundcloud.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-spotify.png"
+to = "yz-logo-spotify.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-stackoverflow.png"
+to = "yz-logo-stackoverflow.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-steam.png"
+to = "yz-logo-steam.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-telegram.png"
+to = "yz-logo-telegram.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-threads.png"
+to = "yz-logo-threads.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-tiktok.png"
+to = "yz-logo-tiktok.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-tumblr.png"
+to = "yz-logo-tumblr.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-twitch.png"
+to = "yz-logo-twitch.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-vk.png"
+to = "yz-logo-vk.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-whatsapp.png"
+to = "yz-logo-whatsapp.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-wikipedia.png"
+to = "yz-logo-wikipedia.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-x.png"
+to = "yz-logo-x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-logo-youtube.png"
+to = "yz-logo-youtube.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-memory.png"
+to = "yz-memory.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-menu.png"
+to = "yz-menu.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-palette.png"
+to = "yz-palette.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-pause.png"
+to = "yz-pause.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-play.png"
+to = "yz-play.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-plus.png"
+to = "yz-plus.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-receipt-long.png"
+to = "yz-receipt-long.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-reload.png"
+to = "yz-reload.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-search.png"
+to = "yz-search.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-settings.png"
+to = "yz-settings.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-share.png"
+to = "yz-share.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-shield.png"
+to = "yz-shield.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-speed.png"
+to = "yz-speed.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-star-filled.png"
+to = "yz-star-filled.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-star.png"
+to = "yz-star.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-swap.png"
+to = "yz-swap.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-sweep.png"
+to = "yz-sweep.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-tab-new.png"
+to = "yz-tab-new.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-tabs.png"
+to = "yz-tabs.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-terminal.png"
+to = "yz-terminal.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-text-size.png"
+to = "yz-text-size.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-translate.png"
+to = "yz-translate.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/icons/ui/yz-wordmark.png"
+to = "yz-wordmark.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/Default-568h@2x.png"
+to = "Default-568h@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/Default-Landscape@2x~ipad.png"
+to = "Default-Landscape@2x~ipad.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/Default-Landscape~ipad.png"
+to = "Default-Landscape~ipad.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/Default-Portrait@2x~ipad.png"
+to = "Default-Portrait@2x~ipad.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/Default-Portrait~ipad.png"
+to = "Default-Portrait~ipad.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/Default.png"
+to = "Default.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/Default@2x.png"
+to = "Default@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Landscape-1024x768.png"
+to = "LaunchImage-Landscape-1024x768.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Landscape-1024x768@2x.png"
+to = "LaunchImage-Landscape-1024x768@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Landscape-1080x810@2x.png"
+to = "LaunchImage-Landscape-1080x810@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Landscape-1112x834@2x.png"
+to = "LaunchImage-Landscape-1112x834@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Landscape-1133x744@2x.png"
+to = "LaunchImage-Landscape-1133x744@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Landscape-1180x820@2x.png"
+to = "LaunchImage-Landscape-1180x820@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Landscape-1194x834@2x.png"
+to = "LaunchImage-Landscape-1194x834@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Landscape-1366x1024@2x.png"
+to = "LaunchImage-Landscape-1366x1024@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Portrait-1024x1366@2x.png"
+to = "LaunchImage-Portrait-1024x1366@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Portrait-320x480@2x.png"
+to = "LaunchImage-Portrait-320x480@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Portrait-320x568@2x.png"
+to = "LaunchImage-Portrait-320x568@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Portrait-375x667@2x.png"
+to = "LaunchImage-Portrait-375x667@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Portrait-375x812@3x.png"
+to = "LaunchImage-Portrait-375x812@3x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Portrait-390x844@3x.png"
+to = "LaunchImage-Portrait-390x844@3x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Portrait-393x852@3x.png"
+to = "LaunchImage-Portrait-393x852@3x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Portrait-414x736@3x.png"
+to = "LaunchImage-Portrait-414x736@3x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Portrait-414x896@2x.png"
+to = "LaunchImage-Portrait-414x896@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Portrait-414x896@3x.png"
+to = "LaunchImage-Portrait-414x896@3x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Portrait-428x926@3x.png"
+to = "LaunchImage-Portrait-428x926@3x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Portrait-430x932@3x.png"
+to = "LaunchImage-Portrait-430x932@3x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Portrait-744x1133@2x.png"
+to = "LaunchImage-Portrait-744x1133@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Portrait-768x1024.png"
+to = "LaunchImage-Portrait-768x1024.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Portrait-768x1024@2x.png"
+to = "LaunchImage-Portrait-768x1024@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Portrait-810x1080@2x.png"
+to = "LaunchImage-Portrait-810x1080@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Portrait-820x1180@2x.png"
+to = "LaunchImage-Portrait-820x1180@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Portrait-834x1112@2x.png"
+to = "LaunchImage-Portrait-834x1112@2x.png"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "app/launch/LaunchImage-Portrait-834x1194@2x.png"
+to = "LaunchImage-Portrait-834x1194@2x.png"
+
+[[ipa.wa-ipa-arm64.tree]]
+from = "app/fonts"
+to = "fonts"
+
+[[ipa.wa-ipa-arm64.tree]]
+from = "app/LaunchScreen.storyboardc"
+to = "LaunchScreen.storyboardc"
+
+# the selectors of the bridge against a document shaped like whatsapp web, needs node
+[test.wa-bridge]
+run = ["node", "tests/test_wa_bridge.js"]
+inputs = ["wa/wa-bridge.js", "tests/test_wa_bridge.js"]
