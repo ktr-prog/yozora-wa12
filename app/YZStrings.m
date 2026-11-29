@@ -6,6 +6,8 @@ static NSDictionary *YZEnglish(void) {
     if (table)
         return table;
     table = [[NSDictionary alloc] initWithObjectsAndKeys:
+        @"Mobile data only", @"Только на мобильной сети",
+        @"On Wi-Fi pages draw as usual", @"На Wi-Fi страницы рисуются как обычно",
         @"Address of the page", @"Адрес страницы",
         @"Flat", @"Плоское",
         @"White bars and a gray address field, as in Safari on iOS 7, in the colors of Yozora", @"Белые панели и серое поле адреса, как в Safari на iOS 7, в цветах Yozora",
@@ -466,6 +468,8 @@ static NSDictionary *YZJapanese(void) {
     if (table)
         return table;
     table = [[NSDictionary alloc] initWithObjectsAndKeys:
+        @"モバイル通信のみ", @"Только на мобильной сети",
+        @"Wi-Fi ではページを通常どおり描画します", @"На Wi-Fi страницы рисуются как обычно",
         @"ページのURL", @"Адрес страницы",
         @"Wikipedia", @"Википедия",
         @"タブ", @"Вкладки",

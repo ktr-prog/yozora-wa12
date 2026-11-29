@@ -7,6 +7,9 @@
 #include "yozora_home.h"
 #include "yozora_translate.h"
 #include <math.h>
+#include <netinet/in.h>
+#include <string.h>
+#import <SystemConfiguration/SystemConfiguration.h>
 
 NSString *const YZSettingsDidChangeNotification = @"YZSettingsDidChange";
 
@@ -15,6 +18,7 @@ static NSString *const YZThemeKey = @"YZTheme";
 static NSString *const AKSearchEngineKey = @"AKSearchEngine";
 static NSString *const YZBlockTrackersKey = @"YZBlockTrackers";
 static NSString *const YZEconomyRasterKey = @"YZEconomyRaster";
+static NSString *const YZEconomyOnlyOnMobileKey = @"YZEconomyOnlyOnMobile";
 static NSString *const YZSaveHistoryKey = @"YZSaveHistory";
 static NSString *const YZJavascriptKey = @"YZJavascript";
 static NSString *const YZBlockThirdPartyCookiesKey = @"YZBlockThirdPartyCookies";
@@ -215,6 +219,51 @@ static NSInteger YZDesignCurrent = -1;
 
 + (BOOL)economyRaster { return [self boolForKey:YZEconomyRasterKey defaultValue:NO]; }
 + (void)setEconomyRaster:(BOOL)enabled { [self storeBool:enabled forKey:YZEconomyRasterKey]; }
++ (BOOL)economyOnlyOnMobile { return [self boolForKey:YZEconomyOnlyOnMobileKey defaultValue:NO]; }
++ (void)setEconomyOnlyOnMobile:(BOOL)enabled { [self storeBool:enabled forKey:YZEconomyOnlyOnMobileKey]; }
+
+// whether the phone reaches the network over the cell radio. the flags come from the system and change when the person leaves a Wi-Fi network,
+// so the economy follows the connection without a restart. a phone with no route counts as not mobile: nothing loads, nothing to save
+static BOOL YZOnMobileData;
+static SCNetworkReachabilityRef YZReachability;
+
+static void YZReachabilityChanged(SCNetworkReachabilityRef target, SCNetworkReachabilityFlags flags, void *info) {
+    (void)target;
+    (void)info;
+    BOOL mobile = (flags & kSCNetworkReachabilityFlagsReachable) && (flags & kSCNetworkReachabilityFlagsIsWWAN);
+    if (mobile == YZOnMobileData)
+        return;
+    YZOnMobileData = mobile;
+    if ([YZSettings economyOnlyOnMobile])
+        [YZSettings applyToCore];
+}
+
+// one watcher for the life of the process: the connection is a property of the phone, not of a tab
+static void YZStartWatchingNetwork(void) {
+    if (YZReachability)
+        return;
+    struct sockaddr_in any;
+    memset(&any, 0, sizeof any);
+    any.sin_len = sizeof any;
+    any.sin_family = AF_INET;
+    YZReachability = SCNetworkReachabilityCreateWithAddress(kCFAllocatorDefault, (const struct sockaddr *)&any);
+    if (!YZReachability) {
+        NSLog(@"yozora: the network watcher could not be made, the economy on mobile data only stays off");
+        return;
+    }
+    SCNetworkReachabilityFlags flags = 0;
+    if (SCNetworkReachabilityGetFlags(YZReachability, &flags))
+        YZOnMobileData = (flags & kSCNetworkReachabilityFlagsReachable) && (flags & kSCNetworkReachabilityFlagsIsWWAN);
+    if (!SCNetworkReachabilitySetCallback(YZReachability, YZReachabilityChanged, NULL)
+        || !SCNetworkReachabilityScheduleWithRunLoop(YZReachability, CFRunLoopGetMain(), kCFRunLoopCommonModes))
+        NSLog(@"yozora: the network watcher could not start, the connection is read once");
+}
+
++ (BOOL)economyRasterActive {
+    if (![self economyRaster])
+        return NO;
+    return ![self economyOnlyOnMobile] || YZOnMobileData;
+}
 
 + (BOOL)saveHistory { return [self boolForKey:YZSaveHistoryKey defaultValue:YES]; }
 + (void)setSaveHistory:(BOOL)enabled { [self storeBool:enabled forKey:YZSaveHistoryKey]; }
@@ -605,7 +654,8 @@ static NSString *YZAdblockRulesPath(void) {
     options.dark_appearance = ([self theme] != YZThemeLight || YZIncognito) ? 1 : 0;
     yozora_set_options(&options);
     yozora_set_tracker_blocking([self blockTrackers] ? 1 : 0);
-    yozora_set_economy_raster([self economyRaster] ? 1 : 0);
+    YZStartWatchingNetwork();
+    yozora_set_economy_raster([self economyRasterActive] ? 1 : 0);
     yozora_dns_set([[self dnsServer] UTF8String]);
 }
 

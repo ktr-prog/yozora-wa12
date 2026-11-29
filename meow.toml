@@ -84,9 +84,9 @@ cflags = ["-fno-objc-arc", "-fno-strict-aliasing", "-fno-exceptions", "-fPIE", "
           "-Wall", "-Wextra", "-Werror", "-Icore", "-Icore/core"]
 # the response file holds YozoraCore, WebCore, JavaScriptCore, the dependency archives, libc++ and the frameworks in
 # the order cmake linked them; CoreLocation is named here as well because a tree configured before the location
-# code did not list it
+# code did not list it. SystemConfiguration is for the network watcher of the economy setting (YZSettings.m)
 ldflags = ["-Wl,-search_paths_first", "-Wl,-headerpad_max_install_names", "-Xlinker", "-dead_strip",
-           "-framework", "CoreLocation", "-framework", "Security", "-Wl,-map,build/${slice}/Yozora.map", "@build/${slice}/link.rsp"]
+           "-framework", "CoreLocation", "-framework", "SystemConfiguration", "-framework", "Security", "-Wl,-map,build/${slice}/Yozora.map", "@build/${slice}/link.rsp"]
 needs = ["webcore-${slice}"]
 strip = true
 entitlements = "${ENTITLEMENTS}"
@@ -123,9 +123,9 @@ cflags = ["-fno-objc-arc", "-fno-strict-aliasing", "-fno-exceptions", "-fPIE", "
           "-Wall", "-Wextra", "-Werror", "-Icore", "-Icore/core"]
 # the response file holds YozoraCore, WebCore, JavaScriptCore, the dependency archives, libc++ and the frameworks in
 # the order cmake linked them; CoreLocation is named here as well because a tree configured before the location
-# code did not list it
+# code did not list it. SystemConfiguration is for the network watcher of the economy setting (YZSettings.m)
 ldflags = ["-Wl,-search_paths_first", "-Wl,-headerpad_max_install_names", "-Xlinker", "-dead_strip",
-           "-framework", "CoreLocation", "-framework", "Security", "-Wl,-map,build/${slice}/Yozora.map", "@build/${slice}/link.rsp"]
+           "-framework", "CoreLocation", "-framework", "SystemConfiguration", "-framework", "Security", "-Wl,-map,build/${slice}/Yozora.map", "@build/${slice}/link.rsp"]
 needs = ["webcore-${slice}"]
 strip = true
 entitlements = "${ENTITLEMENTS}"
@@ -162,9 +162,9 @@ cflags = ["-fno-objc-arc", "-fno-strict-aliasing", "-fno-exceptions", "-fPIE", "
           "-Wall", "-Wextra", "-Werror", "-Icore", "-Icore/core"]
 # the response file holds YozoraCore, WebCore, JavaScriptCore, the dependency archives, libc++ and the frameworks in
 # the order cmake linked them; CoreLocation is named here as well because a tree configured before the location
-# code did not list it
+# code did not list it. SystemConfiguration is for the network watcher of the economy setting (YZSettings.m)
 ldflags = ["-Wl,-search_paths_first", "-Wl,-headerpad_max_install_names", "-Xlinker", "-dead_strip",
-           "-framework", "CoreLocation", "-framework", "Security", "-Wl,-map,build/${slice}/Yozora.map", "@build/${slice}/link.rsp"]
+           "-framework", "CoreLocation", "-framework", "SystemConfiguration", "-framework", "Security", "-Wl,-map,build/${slice}/Yozora.map", "@build/${slice}/link.rsp"]
 needs = ["webcore-${slice}"]
 strip = true
 entitlements = "${ENTITLEMENTS}"

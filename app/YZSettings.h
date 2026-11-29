@@ -81,6 +81,11 @@ enum { YZHomePartLogo, YZHomePartName, YZHomePartSearch, YZHomePartRecent };
 /* tiles of the page are drawn at one pixel for each point, which is faster and softer */
 + (BOOL)economyRaster;
 + (void)setEconomyRaster:(BOOL)enabled;
+/* the economy applies on mobile data only, on Wi-Fi pages draw as usual */
++ (BOOL)economyOnlyOnMobile;
++ (void)setEconomyOnlyOnMobile:(BOOL)enabled;
+/* what the core is given: the switch, and with economyOnlyOnMobile the network the phone is on right now */
++ (BOOL)economyRasterActive;
 + (BOOL)saveHistory;
 + (void)setSaveHistory:(BOOL)enabled;
 + (BOOL)javascript;
