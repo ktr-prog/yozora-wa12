@@ -23,6 +23,7 @@
     yozora_view_zoom _pinchStart;
     CGPoint _pinchStartFocal;
     int _pinchScrolled;
+    int _pinchPageZoom;
     float _zoomScrollRemainder;
     float _appliedRasterFactor;
     CGSize _zoomBoundsSize;

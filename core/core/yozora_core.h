@@ -186,7 +186,7 @@ int yozora_core_scroll_offset(yozora_core *core, uint64_t id, int *x, int *y);
 void yozora_core_read_scroll_state(yozora_core *core, yozora_scroll_state *state);
 /* the zoom of the page layout in percent, 100 until a pinch changes it. it belongs to the site: another site starts at 100 */
 int yozora_core_page_zoom(yozora_core *core);
-/* zooms the layout to percent (50 to 300, held to it) and keeps the page row at focal_y points from the view
+/* zooms the layout to percent (25 to 300, held to it) and keeps the page row at focal_y points from the view
    top under it, the page reflows to the new width. the zoom shows in yozora_core_page_zoom once applied */
 void yozora_core_set_page_zoom(yozora_core *core, int percent, int focal_y);
 /* drops what the process can rebuild: resource and font caches, decoded images, the back list, a full script

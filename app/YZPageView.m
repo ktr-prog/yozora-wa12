@@ -611,6 +611,7 @@ typedef struct {
         _pinchStart = _zoom;
         _pinchStartFocal = focal;
         _pinchScrolled = 0;
+        _pinchPageZoom = yozora_core_page_zoom(_core);
         _zoomScrollRemainder = 0;
         // fall through: the first change is part of the same gesture
     case UIGestureRecognizerStateChanged: {
@@ -627,14 +628,30 @@ typedef struct {
         }
         break;
     }
-    case UIGestureRecognizerStateEnded:
+    case UIGestureRecognizerStateEnded: {
         _pinching = NO;
+        // a picture cannot be smaller than the view, so fingers drawn together from the page itself, or spread over a page the layout of which
+        // was shrunk, change the zoom of the layout: a page that is wider than the view (a fixed 800 point page without a viewport tag, as
+        // Speedometer 2.0 is) shows whole, and spreading brings the layout back to 100 percent, as Safari does
+        float spread = (float)gesture.scale;
+        BOOL fromPage = _pinchStart.scale < 1.001f;
+        BOOL shrinking = fromPage && spread < 0.97f;
+        BOOL restoring = fromPage && spread > 1.03f && _pinchPageZoom < 100;
+        if (shrinking || restoring) {
+            int target = yozora_zoom_clamp_fit((int)lroundf(_pinchPageZoom * spread));
+            if (restoring && target > 100)
+                target = 100;
+            if (target != _pinchPageZoom)
+                yozora_core_set_page_zoom(_core, target, (int)lroundf(_pinchStartFocal.y));
+            yozora_view_zoom_reset(&_zoom);
+        }
         // a picture that is hardly enlarged is the page itself, the tiles are not painted again for a few percent
         if (_zoom.scale < 1.03f)
             yozora_view_zoom_reset(&_zoom);
         [self applyZoom];
         [self notifyRasterFactor];
         break;
+    }
     default:
         _pinching = NO;
         yozora_view_zoom_reset(&_zoom);

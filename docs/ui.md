@@ -44,6 +44,7 @@ the menu replaces the address bar with a field, a count ("3/12", at most 500 are
 
 two fingers enlarge the picture of the page the way safari does, the layout keeps its width (scale 1 to 3, one finger moves the view over the page and scrolls past its edge). when the pinch settles on a phone with 900 MB or more the tiles are painted again at up to twice the pixels, so text stays sharp. a phone with less enlarges the tiles it has. a new page starts at scale 1, a keyboard keeps the zoom, a rotation drops it. the math is `core/yozora_zoom.c`.
 
+fingers drawn together over a page that is not enlarged zoom the layout out instead (`yozora_core_set_page_zoom`, down to 25 percent, applied when the pinch ends): a page wider than the view, such as a fixed 800 point page with no viewport tag (Speedometer 2.0), shows whole and the row under the fingers stays under them. spreading over a layout that was shrunk brings it back up to 100 percent first, the picture is enlarged only from there. the layout zoom belongs to the site like the one a viewport tag sets: another site starts at 100 percent.
 ## desktop site
 
 the core keeps it (`yozora_core_set_desktop`): the user agent of safari on a mac, `navigator.platform` MacIntel for the page and its frames (workers keep the one of the port) and a layout 980 points wide. the menu has no entry for it, the interface cannot switch it on. the mode belongs to the tab and a page in it neither reads nor writes the disk cache.
