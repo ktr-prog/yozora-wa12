@@ -57,8 +57,8 @@ jobs:
           curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-      - name: meow tools cache
-        uses: actions/cache@v4
+      - name: restore the meow tools
+        uses: actions/cache/restore@v4
         with:
           path: |
             ${{ github.workspace }}/../meow-tools
@@ -74,11 +74,22 @@ jobs:
           meow setup toolchain headers sdks
           meow doctor || true
 
+      - name: save the meow tools
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: |
+            ${{ github.workspace }}/../meow-tools
+            ~/.cargo/bin/meow
+          key: meow-tools-v1
+
       - name: restore the build trees
         id: trees
         uses: actions/cache/restore@v4
         with:
           path: |
+            build/.meow
+            build/cache
             build/core
             build/sources
             build/arm64
@@ -120,6 +131,8 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: |
+            build/.meow
+            build/cache
             build/core
             build/sources
             build/arm64
