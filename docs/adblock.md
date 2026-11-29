@@ -15,7 +15,7 @@ a request is judged by:
 
 two layers, the second wins:
 
-1. the hosts of ad networks and trackers, `core/yozora_blocklist.c`, a sorted table matched by label from the right
+1. the hosts of ad networks and trackers, `core/yozora_blocklist.c`, a sorted table of about 250 entries matched by label from the right
 2. rules in the syntax of adblock plus lists, `core/yozora_filter.c`, with the shipped ones (a few address patterns of ad and statistics calls, the markers of ad slots) and the ones the person wrote
 
 an exception from the second layer lets a request through even when the first blocked it.

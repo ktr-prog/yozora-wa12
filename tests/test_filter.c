@@ -166,7 +166,10 @@ static void test_builtin(void)
     CHECK(blocks(filter, "https://example.com/js/adsbygoogle.js"));
     CHECK(!blocks(filter, "https://example.com/js/app.js"));
     CHECK(!blocks(filter, "https://example.com/"));
-    CHECK(yozora_filter_hiding_count(filter) > 5);
+    CHECK(blocks(filter, "https://securepubads.g.doubleclick.net/gampad/ads?iu=1"));
+    CHECK(blocks(filter, "https://example.com/pagead/js/adsbygoogle.js"));
+    CHECK(!blocks(filter, "https://example.com/pagead.html"));
+    CHECK(yozora_filter_hiding_count(filter) > 20);
     yozora_filter_destroy(filter);
 }
 

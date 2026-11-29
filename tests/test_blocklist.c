@@ -14,7 +14,7 @@ static int matches(const char *host)
 static void test_table(void)
 {
     size_t count = yozora_blocklist_count();
-    CHECK(count > 50 && count < 512);
+    CHECK(count > 200 && count < 1024);
     CHECK(yozora_blocklist_entry(count) == NULL);
     for (size_t i = 0; i < count; ++i) {
         const char *entry = yozora_blocklist_entry(i);
@@ -55,6 +55,18 @@ static void test_matching(void)
     CHECK(!matches("e.mail.ru"));
     CHECK(!matches("yandex.ru"));
     CHECK(matches("mc.yandex.ru"));
+    /* the hosts a page meets on ordinary sites: video ads, native ads, pop-unders, session recorders */
+    CHECK(matches("pagead2.googlesyndication.com"));
+    CHECK(matches("securepubads.g.doubleclick.net"));
+    CHECK(matches("s.yimg.com") == 0);
+    CHECK(matches("rtb.adx.rtbhouse.com"));
+    CHECK(matches("syndication.exoclick.com"));
+    CHECK(matches("ads.yahoo.com"));
+    CHECK(!matches("yahoo.com"));
+    CHECK(!matches("www.yahoo.com"));
+    CHECK(matches("a.buzzoola.com"));
+    CHECK(!matches("wordpress.com"));
+    CHECK(matches("stats.wp.com"));
 }
 
 static void test_rejections(void)
