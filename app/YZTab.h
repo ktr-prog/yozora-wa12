@@ -11,7 +11,6 @@
     BOOL _thumbnailOnDisk;
     BOOL _isPrivate;
     int _scrollY;
-    BOOL _desktop;
     yozora_core *_suspendedCore;
     YZTranslation *_translation;
 }
@@ -26,9 +25,6 @@
 @property(nonatomic, assign) BOOL isPrivate;
 /* restored once the reloaded page has finished */
 @property(nonatomic, assign) int scrollY;
-/* asked for as a desktop browser would, kept while the core is destroyed and made again, forgotten by a
-   restart */
-@property(nonatomic, assign) BOOL desktop;
 /* what is being done to translate the page of the tab, with the core it belongs to: it lives as long as that core does */
 @property(nonatomic, retain) YZTranslation *translation;
 - (BOOL)isBlank;

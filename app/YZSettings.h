@@ -3,6 +3,7 @@
 #include "yozora_address.h"
 #include "yozora_core.h"
 #include "yozora_dns.h"
+#include "yozora_useragent.h"
 
 typedef enum {
     YZLanguageRussian,
@@ -186,5 +187,18 @@ enum { YZHomePartLogo, YZHomePartName, YZHomePartSearch, YZHomePartRecent };
 /* stores what a person typed: an empty text goes back to the system, a server is normalized by the core. anything else is refused and the
    stored server stays, the status says why */
 + (yozora_dns_status)setDnsServerText:(NSString *)text;
+/* sites shown as a desktop browser shows them (the user agent of Safari on a Mac unless one was chosen, a layout 980 points wide), off for
+   the phone. it applies to every tab */
++ (BOOL)desktopSite;
++ (void)setDesktopSite:(BOOL)desktop;
+/* YES once after the mode changed, so the interface gives it to the core of the open tab and loads the page again */
++ (BOOL)takeDesktopSiteChange;
+/* the user agent the person chose, nil for the one of the port */
++ (NSString *)userAgent;
+/* stores a preset or a text typed by hand. an empty text goes back to the user agent of the port, a refused text changes nothing and
+   the status says why */
++ (yozora_user_agent_status)setUserAgentText:(NSString *)text;
+/* YES once after the user agent changed, so the interface loads the open page again with the new one */
++ (BOOL)takeUserAgentChange;
 + (void)applyToCore;
 @end

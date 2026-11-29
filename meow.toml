@@ -2553,6 +2553,12 @@ src = ["core/yozora_blur.c", "tests/test_blur.c"]
 cflags = ["-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O1", "-g", "-Icore"]
 sanitize = "address,undefined"
 
+
+[test.useragent]
+src = ["core/yozora_useragent.c", "tests/test_useragent.c"]
+cflags = ["-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O1", "-g", "-Icore"]
+sanitize = "address,undefined"
+
 [test.home]
 src = ["core/yozora_home.c", "tests/test_home.c"]
 cflags = ["-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O1", "-g", "-Icore"]

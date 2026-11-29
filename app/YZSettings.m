@@ -16,6 +16,10 @@ NSString *const YZSettingsDidChangeNotification = @"YZSettingsDidChange";
 static NSString *const YZLanguageKey = @"YZLanguage";
 static NSString *const YZThemeKey = @"YZTheme";
 static NSString *const AKSearchEngineKey = @"AKSearchEngine";
+static NSString *const YZUserAgentKey = @"YZUserAgent";
+static BOOL YZUserAgentChanged;
+static NSString *const YZDesktopSiteKey = @"YZDesktopSite";
+static BOOL YZDesktopSiteChanged;
 static NSString *const YZBlockTrackersKey = @"YZBlockTrackers";
 static NSString *const YZEconomyRasterKey = @"YZEconomyRaster";
 static NSString *const YZEconomyOnlyOnMobileKey = @"YZEconomyOnlyOnMobile";
@@ -617,6 +621,54 @@ static NSString *YZAdblockRulesPath(void) {
     return [NSString stringWithUTF8String:url];
 }
 
++ (BOOL)desktopSite { return [self boolForKey:YZDesktopSiteKey defaultValue:NO]; }
+
++ (void)setDesktopSite:(BOOL)desktop {
+    if ([self desktopSite] == desktop)
+        return;
+    YZDesktopSiteChanged = YES;
+    [self storeBool:desktop forKey:YZDesktopSiteKey];
+}
+
++ (BOOL)takeDesktopSiteChange {
+    BOOL changed = YZDesktopSiteChanged;
+    YZDesktopSiteChanged = NO;
+    return changed;
+}
+
++ (NSString *)userAgent {
+    NSString *stored = [[NSUserDefaults standardUserDefaults] stringForKey:YZUserAgentKey];
+    return [stored length] ? stored : nil;
+}
+
++ (yozora_user_agent_status)setUserAgentText:(NSString *)text {
+    char clean[YOZORA_USER_AGENT_MAX + 1];
+    yozora_user_agent_status status = yozora_user_agent_normalize([(text ? text : @"") UTF8String], clean, sizeof clean);
+    if (status != YOZORA_USER_AGENT_OK && status != YOZORA_USER_AGENT_EMPTY)
+        return status;
+    NSString *before = [self userAgent];
+    NSString *after = status == YOZORA_USER_AGENT_OK ? [NSString stringWithUTF8String:clean] : nil;
+    BOOL same = before ? [before isEqualToString:after] : after == nil;
+    if (!same) {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        if (after)
+            [defaults setObject:after forKey:YZUserAgentKey];
+        else
+            [defaults removeObjectForKey:YZUserAgentKey];
+        [defaults synchronize];
+        YZUserAgentChanged = YES;
+    }
+    [self applyToCore];
+    [[NSNotificationCenter defaultCenter] postNotificationName:YZSettingsDidChangeNotification object:self];
+    return status;
+}
+
++ (BOOL)takeUserAgentChange {
+    BOOL changed = YZUserAgentChanged;
+    YZUserAgentChanged = NO;
+    return changed;
+}
+
 + (yozora_dns_status)setDnsServerText:(NSString *)text {
     char url[YOZORA_DNS_CAPACITY];
     yozora_dns_status status = yozora_dns_normalize([(text ? text : @"") UTF8String], url, sizeof url);
@@ -657,6 +709,11 @@ static NSString *YZAdblockRulesPath(void) {
     YZStartWatchingNetwork();
     yozora_set_economy_raster([self economyRasterActive] ? 1 : 0);
     yozora_dns_set([[self dnsServer] UTF8String]);
+    // a stored text the core refuses (the defaults file was edited by hand) must not leave an older choice in force
+    if (yozora_set_user_agent([[self userAgent] UTF8String]) != 0) {
+        NSLog(@"yozora: the stored user agent was refused by the core, the one of the port is used");
+        yozora_set_user_agent(NULL);
+    }
 }
 
 @end

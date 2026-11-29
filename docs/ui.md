@@ -45,9 +45,20 @@ the menu replaces the address bar with a field, a count ("3/12", at most 500 are
 two fingers enlarge the picture of the page the way safari does, the layout keeps its width (scale 1 to 3, one finger moves the view over the page and scrolls past its edge). when the pinch settles on a phone with 900 MB or more the tiles are painted again at up to twice the pixels, so text stays sharp. a phone with less enlarges the tiles it has. a new page starts at scale 1, a keyboard keeps the zoom, a rotation drops it. the math is `core/yozora_zoom.c`.
 
 fingers drawn together over a page that is not enlarged zoom the layout out instead (`yozora_core_set_page_zoom`, down to 25 percent, applied when the pinch ends): a page wider than the view, such as a fixed 800 point page with no viewport tag (Speedometer 2.0), shows whole and the row under the fingers stays under them. spreading over a layout that was shrunk brings it back up to 100 percent first, the picture is enlarged only from there. the layout zoom belongs to the site like the one a viewport tag sets: another site starts at 100 percent.
+
+## user agent
+
+settings > Privacy and security > User agent picks what the browser sends as its user agent and what pages read from `navigator.userAgent`: the one of the port (iphone safari 18 with `Yozora/1`), Safari on an iPad or a Mac, Chrome on Windows or Android, Firefox on Windows, or a text typed by hand. the texts are in `core/yozora_useragent.c`, the version numbers in them are fixed strings and do not follow the browsers.
+
+- a text typed by hand is trimmed and refused when it is empty after that, longer than 512 bytes, or has a byte outside 0x20 to 0x7E (a line break would split the header). a refused text changes nothing
+- `yozora_set_user_agent` replaces the text for every tab, and `navigator.platform` follows it (`Win32`, `MacIntel`, `Linux armv81`, `iPad`, `Linux x86_64`) so a site that reads both sees one device. the setting is global, not per tab or per site, and the private session uses it too
+- the page that is open loads again when the choice changes, a page on the start screen has nothing to load
+- the layout stays the one of the phone: a Windows or Mac user agent makes a site send its desktop page, the width of the layout is the desktop mode below
+- the choice is kept in the defaults of the app (`YZUserAgent`), the core is given it at start and after each change. the strings the core hands out are never freed, a change costs the few hundred bytes of the new text
+
 ## desktop site
 
-the core keeps it (`yozora_core_set_desktop`): the user agent of safari on a mac, `navigator.platform` MacIntel for the page and its frames (workers keep the one of the port) and a layout 980 points wide. the menu has no entry for it, the interface cannot switch it on. the mode belongs to the tab and a page in it neither reads nor writes the disk cache.
+settings > General > Site version: "as on a phone" (the default) or "as on a PC". the setting is global and applies to every tab, the core keeps the mode (`yozora_core_set_desktop`): the user agent of safari on a mac (the one chosen under User agent wins when there is one), `navigator.platform` MacIntel for the page and its frames (workers keep the one of the port) and a layout 980 points wide. a change gives the mode to the core of the open tab and loads its page again, the other tabs take it when their core is restored from the cache (a page loads again then) or made. a page in the mode neither reads nor writes the disk cache.
 
 ## notch
 

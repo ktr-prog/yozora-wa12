@@ -1,5 +1,7 @@
 #include "config.h"
+#include <atomic>
 #include <curl/curl.h>
+#include <string.h>
 #include "YozoraCoreInternal.h"
 #include "YozoraCoreThread.h"
 #include "../yozora_log.h"
@@ -41,6 +43,7 @@
 #include "EditorClient.h"
 #include "EmptyClients.h"
 #include "ViewportArguments.h"
+#include "yozora_useragent.h"
 #include "yozora_zoom.h"
 #include "EmptyFrameLoaderClient.h"
 #include "FileChooser.h"
@@ -206,14 +209,44 @@ private:
     YozoraTextCheckerClient m_textChecker;
 };
 
+// the user agent the person chose, empty text means the one of the port. a string is never freed once published: the stream
+// proxy keeps the pointer it was given, a request on a network thread may still read an older one, and a person changes
+// the setting a few times in a lifetime, so the few hundred bytes of each choice are not worth a lock on every request
+static std::atomic<const char*> s_custom_user_agent { nullptr };
+
+extern "C" int yozora_set_user_agent(const char* text)
+{
+    if (!text || !*text) {
+        s_custom_user_agent.store(nullptr);
+        return YOZORA_USER_AGENT_OK;
+    }
+    char clean[YOZORA_USER_AGENT_MAX + 1];
+    auto status = yozora_user_agent_normalize(text, clean, sizeof clean);
+    if (status != YOZORA_USER_AGENT_OK)
+        return status;
+    const char* current = s_custom_user_agent.load();
+    if (current && !strcmp(current, clean))
+        return YOZORA_USER_AGENT_OK;
+    char* copy = strdup(clean);
+    if (!copy)
+        return YOZORA_USER_AGENT_BAD_ARGUMENT;
+    s_custom_user_agent.store(copy);
+    return YOZORA_USER_AGENT_OK;
+}
+
 extern "C" const char* yozora_user_agent(void)
 {
+    if (const char* custom = s_custom_user_agent.load())
+        return custom;
     return "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1 Yozora/1";
 }
 
-// Safari on a Mac as sites that serve a desktop layout expect it: the platform token is frozen at 10_15_7 by Safari itself
+// Safari on a Mac as sites that serve a desktop layout expect it: the platform token is frozen at 10_15_7 by Safari itself.
+// a user agent the person chose wins over it, the desktop mode then only widens the layout
 static const char* yozora_desktop_user_agent(void)
 {
+    if (const char* custom = s_custom_user_agent.load())
+        return custom;
     return "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15 Yozora/1";
 }
 
@@ -357,9 +390,9 @@ public:
     {
         if (!world.isNormal())
             return;
+#if defined(YOZORA_WASM_ENGINE)
         if (auto* global = m_frame.script().globalObject(world))
             yozora_wasm_js_install(::toRef(static_cast<JSC::JSGlobalObject*>(global)));
-    }
 #endif
     bool canHandleRequest(const ResourceRequest& request) const final
     {
@@ -386,7 +419,10 @@ public:
     }
     Ref<DocumentLoader> withPlatform(Ref<DocumentLoader>&& loader) const
     {
-        if (m_core.desktop)
+        // a chosen user agent names the device, and navigator.platform has to name the same one
+        if (const char* platform = yozora_user_agent_platform(s_custom_user_agent.load()))
+            loader->setCustomNavigatorPlatform(String::fromUTF8(platform));
+        else if (m_core.desktop)
             loader->setCustomNavigatorPlatform("MacIntel"_s);
         return WTF::move(loader);
     }

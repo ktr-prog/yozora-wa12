@@ -616,9 +616,16 @@ static UIImage *YZThumbnailFromView(UIView *view) {
     }
     translation.delegate = self;
     [self layoutChrome];
-    // a new core starts in the mobile mode, a tab that was asked for the desktop site asks again
+    // a new core starts in the mobile mode. a core that came back from the cache keeps the mode it had, and the setting may have
+    // changed since: it takes the new one and loads its page again, as a change made while it was open does
+    BOOL desktop = [YZSettings desktopSite];
     if (!restored)
-        yozora_core_set_desktop(_core, tab.desktop ? 1 : 0);
+        yozora_core_set_desktop(_core, desktop ? 1 : 0);
+    else if ((yozora_core_desktop(_core) != 0) != desktop) {
+        yozora_core_set_desktop(_core, desktop ? 1 : 0);
+        if (![tab isBlank] && !yozora_core_reload(_core))
+            NSLog(@"yozora: the page could not be loaded again for the site version");
+    }
     if (!restored && ![tab isBlank]) {
         _restoreScroll = tab.scrollY;
         [self loadURL:tab.url];
@@ -3139,6 +3146,13 @@ static UIColor *YZColorFromCSS(NSString *text) {
     [YZCrash note:@"settings: theme applied"];
     [self applyDeveloperSettings];
     [YZCrash note:@"settings: developer applied"];
+    // the page in front asked for its files and its scripts with the old user agent and layout, a page on the start screen has nothing to ask again
+    BOOL agentChanged = [YZSettings takeUserAgentChange];
+    BOOL desktopChanged = [YZSettings takeDesktopSiteChange];
+    if (desktopChanged && _core)
+        yozora_core_set_desktop(_core, [YZSettings desktopSite] ? 1 : 0);
+    if ((agentChanged || desktopChanged) && _core && !yozora_core_reload(_core))
+        NSLog(@"yozora: no page to load again after the user agent or the site version changed");
 }
 
 - (void)settingsController:(YZSettingsController *)controller openAddress:(NSString *)address {

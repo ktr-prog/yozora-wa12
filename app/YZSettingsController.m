@@ -46,6 +46,7 @@ typedef enum {
     YZRowPrivateAccent,
     YZRowMascot,
     YZRowSearchEngine,
+    YZRowDesktopSite,
     YZRowTextSize,
     YZRowAppIcons,
     YZRowBlockTrackers,
@@ -53,6 +54,7 @@ typedef enum {
     YZRowSitePermissions,
     YZRowPasswords,
     YZRowDns,
+    YZRowUserAgent,
     YZRowCertificates,
     YZRowBlockThirdPartyCookies,
     YZRowSaveHistory,
@@ -1291,7 +1293,7 @@ static NSArray *YZEngineTints(void) {
     NSMutableArray *section = [NSMutableArray arrayWithObjects:YZT(@"Основные"), row(YZRowLanguage), row(YZRowTheme), nil];
     [section addObject:row(YZRowDesign)];
     [section addObject:row(YZRowBarLayout)];
-    [section addObjectsFromArray:[NSArray arrayWithObjects:row(YZRowAccent), row(YZRowPrivateAccent), row(YZRowMascot), row(YZRowMascotGlow), row(YZRowSearchEngine), row(YZRowTabsLayout), row(YZRowTextSize), row(YZRowAppIcons), nil]];
+    [section addObjectsFromArray:[NSArray arrayWithObjects:row(YZRowAccent), row(YZRowPrivateAccent), row(YZRowMascot), row(YZRowMascotGlow), row(YZRowSearchEngine), row(YZRowDesktopSite), row(YZRowTabsLayout), row(YZRowTextSize), row(YZRowAppIcons), nil]];
     return section;
 }
 
@@ -1299,7 +1301,7 @@ static NSArray *YZEngineTints(void) {
     NSNumber *(^row)(YZRow) = ^(YZRow kind) { return [NSNumber numberWithInt:kind]; };
     return [NSArray arrayWithObjects:
         [self generalSection:row],
-        [NSArray arrayWithObjects:YZT(@"Приватность и безопасность"), row(YZRowBlockTrackers), row(YZRowAdblockRules), row(YZRowPasswords), row(YZRowSitePermissions), row(YZRowDns), row(YZRowCertificates), row(YZRowBlockThirdPartyCookies),
+        [NSArray arrayWithObjects:YZT(@"Приватность и безопасность"), row(YZRowBlockTrackers), row(YZRowAdblockRules), row(YZRowPasswords), row(YZRowSitePermissions), row(YZRowDns), row(YZRowUserAgent), row(YZRowCertificates), row(YZRowBlockThirdPartyCookies),
          row(YZRowSaveHistory), row(YZRowClearHistory), row(YZRowClearSiteData), nil],
         [NSArray arrayWithObjects:YZT(@"Страницы"), row(YZRowJavascript), row(YZRowEconomy), row(YZRowEconomyMobile), row(YZRowReduceMotion), row(YZRowWebFonts), nil],
         [NSArray arrayWithObjects:YZT(@"Для разработчиков"), row(YZRowDebug), row(YZRowLogging), row(YZRowLogOpen), row(YZRowZombies), row(YZRowUnlockDesigns), row(YZRowJit), row(YZRowJitState), YZMetalRows nil],
@@ -1597,6 +1599,17 @@ static NSArray *YZEngineTints(void) {
 }
 
 // the engines in the order of yozora_search_engine: the name of each and the file of its mark
+// the presets in the order of yozora_user_agent_preset, then the text the person typed. the names of the browsers are the names of their makers
+static NSArray *YZUserAgentNames(void) {
+    return [NSArray arrayWithObjects:YZT(@"По умолчанию"), @"Safari, iPad", @"Safari, Mac", @"Chrome, Windows", @"Chrome, Android", @"Firefox, Windows", YZT(@"Свой"), nil];
+}
+
+// the preset whose text is the stored one, the last place for a text typed by hand
+static NSInteger YZUserAgentChoice(void) {
+    int preset = yozora_user_agent_preset_of([[YZSettings userAgent] UTF8String]);
+    return preset >= 0 ? preset : YOZORA_USER_AGENT_PRESET_COUNT;
+}
+
 static NSArray *YZEngineNames(void) { return [NSArray arrayWithObjects:@"Google", @"DuckDuckGo", YZT(@"Яндекс"), @"DuckDuckGo Lite", nil]; }
 // a mark missing from the bundle is an NSNull, arrayWithObjects: would stop at a nil and shorten the list
 static NSArray *YZEngineLogos(void) {
@@ -1622,12 +1635,14 @@ static NSArray *YZEngineLogos(void) {
     case YZRowPrivateAccent: return YZT(@"Акцент приватной вкладки");
     case YZRowMascot: return YZT(@"Маскот");
     case YZRowSearchEngine: return YZT(@"Поисковая система");
+    case YZRowDesktopSite: return YZT(@"Версия сайта");
     case YZRowTextSize: return YZT(@"Размер текста");
     case YZRowBlockTrackers: return YZT(@"Блокировать рекламу и трекеры");
     case YZRowAdblockRules: return YZT(@"Правила блокировщика");
     case YZRowSitePermissions: return YZT(@"Разрешения сайтов");
     case YZRowPasswords: return YZT(@"Пароли");
     case YZRowDns: return @"DNS";
+    case YZRowUserAgent: return YZT(@"User agent");
     case YZRowCertificates: return YZT(@"Сертификаты");
     case YZRowBlockThirdPartyCookies: return YZT(@"Блокировать cookie сторонних сайтов");
     case YZRowSaveHistory: return YZT(@"Сохранять историю");
@@ -1665,6 +1680,7 @@ static NSArray *YZEngineLogos(void) {
     case YZRowPrivateAccent: return [self privateAccentName];
     case YZRowMascot: return [self mascotName];
     case YZRowSearchEngine: return [self coreName];
+    case YZRowDesktopSite: return [YZSettings desktopSite] ? YZT(@"Как на ПК") : YZT(@"Как на телефоне");
     case YZRowTextSize: return [NSString stringWithFormat:@"%d%%", (int)[YZSettings textZoom]];
     case YZRowUpdate: {
         YZRelease *release = [YZUpdate cachedRelease];
@@ -1674,6 +1690,7 @@ static NSArray *YZEngineLogos(void) {
     case YZRowSitePermissions: return YZT(@"Место, уведомления и сайты без блокировщика");
     case YZRowPasswords: return YZT(@"Логины сайтов в связке ключей");
     case YZRowDns: return [self dnsName];
+    case YZRowUserAgent: return [YZUserAgentNames() objectAtIndex:YZUserAgentChoice()];
     case YZRowCertificates: {
         NSUInteger count = [[YZCertificates entries] count];
         return count ? [NSString stringWithFormat:YZT(@"Свои корневые сертификаты: %lu"), (unsigned long)count] : YZT(@"Свои корневые сертификаты для сайтов и сетей");
@@ -1705,12 +1722,14 @@ static NSArray *YZEngineLogos(void) {
     case YZRowPrivateAccent: return YZIconBrush;
     case YZRowMascot: return YZIconImage;
     case YZRowSearchEngine: return YZIconSearch;
+    case YZRowDesktopSite: return YZIconDesktop;
     case YZRowTextSize: return YZIconTextSize;
     case YZRowBlockTrackers: return YZIconShield;
     case YZRowAdblockRules: return YZIconCode;
     case YZRowSitePermissions: return YZIconLink;
     case YZRowPasswords: return YZIconLock;
     case YZRowDns: return YZIconShield;
+    case YZRowUserAgent: return YZIconCode;
     case YZRowCertificates: return YZIconLock;
     case YZRowBlockThirdPartyCookies: return YZIconCookie;
     case YZRowSaveHistory: return YZIconHistory;
@@ -2099,6 +2118,24 @@ static NSArray *YZEngineLogos(void) {
         choice.selected = [YZSettings mascot];
         choice.mascotPreview = YES;
         break;
+    case YZRowDesktopSite:
+        choice.heading = YZT(@"Версия сайта");
+        choice.titles = [NSArray arrayWithObjects:YZT(@"Как на телефоне"), YZT(@"Как на ПК"), nil];
+        choice.details = [NSArray arrayWithObjects:YZT(@"Мобильная вёрстка, ширина экрана"), YZT(@"Вёрстка шириной 980 пунктов, сайт видит Safari на Mac"), nil];
+        choice.pictures = nil;
+        choice.tints = nil;
+        choice.bareMarks = NO;
+        choice.selected = [YZSettings desktopSite] ? 1 : 0;
+        break;
+    case YZRowUserAgent:
+        choice.heading = YZT(@"User agent");
+        choice.titles = YZUserAgentNames();
+        choice.details = nil;
+        choice.pictures = nil;
+        choice.tints = nil;
+        choice.bareMarks = NO;
+        choice.selected = YZUserAgentChoice();
+        break;
     case YZRowSearchEngine:
         choice.heading = YZT(@"Поисковая система");
         choice.titles = YZEngineNames();
@@ -2113,6 +2150,45 @@ static NSArray *YZEngineLogos(void) {
     }
 }
 
+// why the core refused a user agent, in the words of the card
+static NSString *YZUserAgentProblem(yozora_user_agent_status status) {
+    switch (status) {
+    case YOZORA_USER_AGENT_TOO_LONG: return [NSString stringWithFormat:YZT(@"Слишком длинный: не больше %d символов"), YOZORA_USER_AGENT_MAX];
+    case YOZORA_USER_AGENT_BAD_CHARACTER: return YZT(@"Только символы ASCII, без переводов строк");
+    default: return YZT(@"Нужен текст user agent");
+    }
+}
+
+// a preset is stored at once and answers YES. the last row asks for a text and answers NO: the card runs changed itself when it is confirmed
+- (BOOL)chooseUserAgent:(NSInteger)index {
+    YZSettingsController *me = self;
+    if (index < YOZORA_USER_AGENT_PRESET_COUNT) {
+        const char *text = yozora_user_agent_preset_text((int)index);
+        yozora_user_agent_status status = [YZSettings setUserAgentText:text ? [NSString stringWithUTF8String:text] : @""];
+        if (status != YOZORA_USER_AGENT_OK && status != YOZORA_USER_AGENT_EMPTY)
+            NSLog(@"yozora: the preset user agent %d was refused with status %d", (int)index, (int)status);
+        return YES;
+    }
+    YZDialog *dialog = [YZDialog dialogWithTitle:YZT(@"User agent") message:YZT(@"Так браузер называет себя сайтам. Открытая страница загрузится заново")
+                                     cancelTitle:YZT(@"Отмена") confirmTitle:YZT(@"Готово") destructive:NO handler:^(NSInteger answer, NSArray *texts) {
+        if (answer != 1)
+            return;
+        NSString *typed = [texts count] ? [texts objectAtIndex:0] : @"";
+        yozora_user_agent_status status = [YZSettings setUserAgentText:typed];
+        if (status != YOZORA_USER_AGENT_OK && status != YOZORA_USER_AGENT_EMPTY) {
+            YZDialog *error = [YZDialog dialogWithTitle:YZT(@"Ошибка") message:YZUserAgentProblem(status) cancelTitle:nil confirmTitle:YZT(@"Готово")
+                                            destructive:NO handler:nil];
+            [error showInView:[me dialogHost]];
+            return;
+        }
+        [me changed];
+    }];
+    [dialog setFieldPlaceholders:[NSArray arrayWithObject:@"Mozilla/5.0 …"] secureIndex:-1];
+    [dialog setFieldTexts:[NSArray arrayWithObject:YZUserAgentChoice() == YOZORA_USER_AGENT_PRESET_COUNT ? [YZSettings userAgent] : @""]];
+    [dialog showInView:[self dialogHost]];
+    return NO;
+}
+
 - (void)pushChoice:(YZRow)kind {
     YZSettingsController *me = self;
     YZChoiceController *choice = [[YZChoiceController alloc] initWithTitle:@"" options:[NSArray array] selected:0 choose:^(NSInteger index) {
@@ -2124,6 +2200,12 @@ static NSArray *YZEngineLogos(void) {
         case YZRowTabsLayout: [YZSettings setTabsLayout:(YZTabsLayout)index]; break;
         case YZRowMascot: [YZSettings setMascot:(YZMascot)index]; break;
         case YZRowSearchEngine: [YZSettings setSearchEngine:(yozora_search_engine)index]; break;
+        case YZRowDesktopSite: [YZSettings setDesktopSite:index == 1]; break;
+        case YZRowUserAgent:
+            // the text of one's own opens a card, it calls changed when the person confirms
+            if (![me chooseUserAgent:index])
+                return;
+            break;
         default: break;
         }
         [me changed];
@@ -2150,6 +2232,8 @@ static NSArray *YZEngineLogos(void) {
     case YZRowTabsLayout:
     case YZRowMascot:
     case YZRowSearchEngine:
+    case YZRowDesktopSite:
+    case YZRowUserAgent:
         [self pushChoice:kind];
         break;
     case YZRowAppIcons:

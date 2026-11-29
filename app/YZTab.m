@@ -31,7 +31,6 @@ static NSString *YZNewIdentifier(void) {
 @synthesize translation = _translation, url = _url;
 @synthesize title = _title;
 @synthesize isPrivate = _isPrivate;
-@synthesize desktop = _desktop;
 @synthesize scrollY = _scrollY;
 
 - (id)init {

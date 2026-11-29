@@ -14,7 +14,7 @@ libcurl 8.23.0 over openssl 3.5.8, nghttp2 for http/2, brotli for `br`, libpsl f
 
 - requests wait for a connection slot by webcore priority
 - a request that webcore marks as blocked by the content blocker fails before a connection opens
-- the user agent is iphone safari 18 with `Yozora/1` at the end, `yozora_user_agent()` owns it
+- the user agent is iphone safari 18 with `Yozora/1` at the end, `yozora_user_agent()` owns it. settings > User agent replaces it for every page, the stream proxy and the translator, see [ui](ui.md)
 
 ## cookies
 

@@ -222,6 +222,12 @@ int yozora_http_post(const char *url, const char *content_type, const char *body
 
 /* the user agent the pages are fetched with: the stream proxy of the interface sends it too, so a server sees one browser */
 const char *yozora_user_agent(void);
+/* replaces the user agent of the port with the given text for every page, the stream proxy and the translator, NULL or an
+   empty text brings the port's own back. the text loses the white space around it. returns 0 when it is taken, else
+   a status of yozora_useragent.h (empty after the trim, too long, a byte outside 0x20 to 0x7E) and nothing changes.
+   a page in the desktop mode keeps its wide layout and sends this text too. the pages open now ask again when the
+   interface reloads them. the pointer yozora_user_agent returned stays valid, it is never freed */
+int yozora_set_user_agent(const char *text);
 
 /* <video> and <audio> are WebCore elements, the core has no decoder and the system plays the stream. a media
    element that loads an http or https address makes the core queue an OPEN request with a new id, the
