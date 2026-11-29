@@ -34,6 +34,7 @@ static constexpr size_t maximum_catalog_bytes = 64 * 1024 * 1024;
 static constexpr size_t maximum_faces = 256;
 static constexpr size_t maximum_cluster = 256;
 static constexpr const char* emoji_family = "Apple Color Emoji";
+static constexpr const char* hong_kong_family = "Noto Sans CJK HK";
 
 static sk_sp<SkFontMgr> font_failure(char* error, size_t capacity, const char* operation)
 {
@@ -241,34 +242,43 @@ sk_sp<SkTypeface> matchYozoraFontCluster(SkFontMgr& manager, const SkFontStyle& 
     };
     // language-specific CJK families avoid choosing a regional Han shape by file order
     const char* preferred = nullptr;
+    // zh-HK text takes the Hong Kong face for the characters only it has, and the Taiwan face for the rest
+    const char* secondary = nullptr;
     if (locale) {
         if (!strncasecmp(locale, "ja", 2))
             preferred = "Noto Sans CJK JP";
         else if (!strncasecmp(locale, "ko", 2))
             preferred = "Noto Sans CJK KR";
-        else if (!strncasecmp(locale, "zh-TW", 5) || !strncasecmp(locale, "zh-HK", 5) || !strncasecmp(locale, "zh-Hant", 7))
+        else if (!strncasecmp(locale, "zh-HK", 5)) {
+            preferred = hong_kong_family;
+            secondary = "Noto Sans CJK TC";
+        } else if (!strncasecmp(locale, "zh-TW", 5) || !strncasecmp(locale, "zh-Hant", 7))
             preferred = "Noto Sans CJK TC";
         else if (!strncasecmp(locale, "zh", 2))
             preferred = "Noto Sans CJK SC";
         else if (!strncasecmp(locale, "und-Zsye", 8))
             preferred = emoji_family;
     }
-    if (preferred) {
-        auto face = exact_family(manager, preferred, style);
+    for (auto* family : { preferred, secondary }) {
+        if (!family)
+            continue;
+        auto face = exact_family(manager, family, style);
         if (covers_cluster(face))
             return face;
     }
     for (int i = 0; i < manager.countFamilies(); ++i) {
-        // the color font sorts first and covers text symbols such as the check mark, which would turn into pictures
+        // the color font sorts first and covers text symbols such as the check mark, which would turn into pictures. the Hong Kong face sorts
+        // before the Japanese one and holds characters the Japanese cut has too, so it waits until every other face has said no
         SkString name;
         manager.getFamilyName(i, &name);
-        if (equal_family(name.c_str(), emoji_family))
+        if (equal_family(name.c_str(), emoji_family) || equal_family(name.c_str(), hong_kong_family))
             continue;
         auto face = manager.createStyleSet(i)->matchStyle(style);
         if (covers_cluster(face))
             return face;
     }
-    return nullptr;
+    auto hong_kong = exact_family(manager, hong_kong_family, style);
+    return covers_cluster(hong_kong) ? hong_kong : nullptr;
 }
 
 }

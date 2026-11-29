@@ -3,9 +3,12 @@
 
 small scripts are copied from a Noto directory (SIL OFL 1.1 or Apache 2.0, see app/NOTICE-Noto.txt). the four regions of Noto Sans CJK are cut down
 to the everyday character sets of their national standards (JIS X 0208 rows 1 to 47, GB2312 level 1, Big5 common, KS X 1001 hangul), since the catalog keeps
-every font file in memory and the whole collection is 19 MB. needs fonttools (pip install fonttools brotli)
+every font file in memory and the whole collection is 19 MB. a fifth face, Noto Sans CJK HK, holds the characters of the Hong Kong set (HKSCS) that the
+Big5 cut of the TC face lacks: the written Cantonese of 嘅 喺 咗 啲 嗰 嘢 (the HKSCS extension) and the rest of Big5 (乜 佢 冇 咁 睇 掂 搵 靚), the
+names of Hong Kong. it carries nothing else, the catalog reaches it for a character no other face has, and it has no layout features. needs fonttools (pip install fonttools brotli)
 
-usage: make_fallback_fonts.py [--noto DIR] [--cjk FILE] [--out DIR]"""
+usage: make_fallback_fonts.py [--noto DIR] [--cjk FILE] [--out DIR] [--regions 0,1,2,3,4]
+(--regions 4 writes the HK face alone, which leaves the other fonts of the directory as they are)"""
 import argparse
 import shutil
 import sys
@@ -42,6 +45,24 @@ def ascii_and_punctuation():
     return found
 
 
+# written Cantonese that the HKSCS tables of python (2004) lack, added in later editions of the set
+HKSCS_LATER = "嗮"
+
+
+def hkscs_characters():
+    """every character the HKSCS codec of python decodes from two bytes: Big5 and the Hong Kong extension, with the planes beyond the BMP"""
+    found = set()
+    for lead in range(0x81, 0xff):
+        for trail in range(0x40, 0xff):
+            try:
+                text = bytes([lead, trail]).decode("big5hkscs")
+            except UnicodeDecodeError:
+                continue
+            if len(text) == 1:
+                found.add(ord(text))
+    return found | {ord(character) for character in HKSCS_LATER}
+
+
 def region_characters(index):
     base = ascii_and_punctuation()
     if index == 0:  # JP: kana, symbols and the first level of kanji
@@ -50,19 +71,24 @@ def region_characters(index):
         return base | set(range(0x3130, 0x3190)) | codes("euc_kr", list(range(0xa1, 0xad)) + list(range(0xb0, 0xc9)), range(0xa1, 0xff))
     if index == 2:  # SC: GB2312 symbols and level 1
         return base | codes("gb2312", list(range(0xa1, 0xaa)) + list(range(0xb0, 0xd8)), range(0xa1, 0xff))
+    if index == 4:  # HK: what HKSCS has and the TC cut does not
+        return hkscs_characters() - region_characters(3)
     # TC: Big5 symbols and the common characters
     return base | codes("big5", list(range(0xa1, 0xa4)) + list(range(0xa4, 0xc7)), list(range(0x40, 0x7f)) + list(range(0xa1, 0xff)))
 
 
-def cut_cjk(source, out):
+def cut_cjk(source, out, regions):
     collection = TTCollection(str(source))
-    # faces 0 to 3 are JP, KR, SC and TC, the collection goes on with HK and the mono faces
-    for index, font in enumerate(collection.fonts[:4]):
+    # faces 0 to 4 are JP, KR, SC, TC and HK, the collection goes on with the mono faces
+    for index, font in enumerate(collection.fonts[:5]):
+        if index not in regions:
+            continue
         family = font["name"].getDebugName(1)
         if not family or not family.startswith("Noto Sans CJK"):
             raise SystemExit(f"unexpected face {index} in {source}: {family}")
         options = subset.Options()
-        options.layout_features = ["*"]
+        # the HK face is only reached for a character no other face has, kerning and the vertical forms of the other faces serve the text around it
+        options.layout_features = [] if index == 4 else ["*"]
         options.hinting = False
         options.desubroutinize = True
         options.notdef_outline = True
@@ -81,15 +107,20 @@ def main():
     parser.add_argument("--noto", default="/usr/share/fonts/noto")
     parser.add_argument("--cjk", default="/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc")
     parser.add_argument("--out", default=str(Path(__file__).resolve().parent.parent / "app" / "fonts"))
+    parser.add_argument("--regions", default="0,1,2,3,4", help="the faces of Noto Sans CJK to cut: 0 JP, 1 KR, 2 SC, 3 TC, 4 HK")
     arguments = parser.parse_args()
+    regions = {int(part) for part in arguments.regions.split(",") if part}
+    if not regions or not regions <= {0, 1, 2, 3, 4}:
+        raise SystemExit("--regions takes numbers from 0 to 4")
     out = Path(arguments.out)
     out.mkdir(parents=True, exist_ok=True)
-    for name in SMALL:
+    # the small fonts are copied only by a run that cuts every face
+    for name in SMALL if regions == {0, 1, 2, 3, 4} else []:
         source = Path(arguments.noto) / f"{name}.ttf"
         if not source.is_file():
             raise SystemExit(f"missing {source}")
         shutil.copyfile(source, out / f"{name}.ttf")
-    cut_cjk(Path(arguments.cjk), out)
+    cut_cjk(Path(arguments.cjk), out, regions)
 
 
 if __name__ == "__main__":
