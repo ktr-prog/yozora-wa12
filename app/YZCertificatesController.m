@@ -250,8 +250,17 @@ static const unsigned long long YZCertificateFileLimit = 1024 * 1024;
         [self pickFromSheet];
         return;
     }
-    // the import mode copies the file into the app, so it can be read after the picker is gone
-    picker = ((id (*)(id, SEL, NSArray *, NSInteger))(void *)objc_msgSend)(picker, initializer, [NSArray arrayWithObject:@"public.item"], 0);
+    // the import mode copies the file into the app, so it can be read after the picker is gone. ios 10 throws from the initializer when the app
+    // has no iCloud entitlement, the sheet of the app takes over then
+    id made = nil;
+    @try {
+        made = ((id (*)(id, SEL, NSArray *, NSInteger))(void *)objc_msgSend)(picker, initializer, [NSArray arrayWithObject:@"public.item"], 0);
+    } @catch (NSException *exception) {
+        NSLog(@"yozora: the document picker refused to start: %@: %@", [exception name], [exception reason]);
+        [self pickFromSheet];
+        return;
+    }
+    picker = made;
     [picker setValue:self forKey:@"delegate"];
     _picking = YES;
     [self presentViewController:[picker autorelease] animated:YES completion:nil];

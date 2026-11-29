@@ -715,7 +715,11 @@ typedef enum { YZFileSourcePhotos, YZFileSourceDownloads, YZFileSourceDocuments,
     [super dealloc];
 }
 
-- (BOOL)hasDocumentPicker { return NSClassFromString(@"UIDocumentPickerViewController") != nil; }
+// ios 10 throws from the initializer of the document picker when the app has no iCloud entitlement (a sideloaded or TrollStore build has none),
+// which nothing caught and ended the app (issue 6). a refusal turns the row off for the rest of the run
+static BOOL YZDocumentPickerRefused;
+
+- (BOOL)hasDocumentPicker { return !YZDocumentPickerRefused && NSClassFromString(@"UIDocumentPickerViewController") != nil; }
 
 // ios 8 to 10 have no Files app, the picker opens on iCloud Drive
 - (NSString *)documentSourceTitle {
@@ -727,7 +731,7 @@ typedef enum { YZFileSourcePhotos, YZFileSourceDownloads, YZFileSourceDocuments,
 + (BOOL)hasSourceForAccept:(NSString *)accept {
     if (YZAcceptsPhotos(accept) && [UIImagePickerController isSourceTypeAvailable:UIImagePickerControllerSourceTypePhotoLibrary])
         return YES;
-    return YZDownloadsHaveFiles() || YZStorageReadable() || NSClassFromString(@"UIDocumentPickerViewController") != nil;
+    return YZDownloadsHaveFiles() || YZStorageReadable() || (!YZDocumentPickerRefused && NSClassFromString(@"UIDocumentPickerViewController") != nil);
 }
 
 - (void)present {
@@ -1039,8 +1043,18 @@ typedef enum { YZFileSourcePhotos, YZFileSourceDownloads, YZFileSourceDocuments,
         [self finishWithPaths:nil];
         return;
     }
-    // the import mode copies the file into the app, so the page reads a file that stays
-    picker = ((id (*)(id, SEL, NSArray *, NSInteger))(void *)objc_msgSend)(picker, initializer, [NSArray arrayWithObject:@"public.item"], 0);
+    // the import mode copies the file into the app, so the page reads a file that stays. a picker whose initializer threw is not released, its
+    // state is not known
+    id made = nil;
+    @try {
+        made = ((id (*)(id, SEL, NSArray *, NSInteger))(void *)objc_msgSend)(picker, initializer, [NSArray arrayWithObject:@"public.item"], 0);
+    } @catch (NSException *exception) {
+        YZDocumentPickerRefused = YES;
+        NSLog(@"yozora: file chooser: the document picker refused to start: %@: %@", [exception name], [exception reason]);
+        [self finishWithPaths:nil];
+        return;
+    }
+    picker = made;
     [picker setValue:self forKey:@"delegate"];
     _documentsOpenedAt = CFAbsoluteTimeGetCurrent();
     if (_multiple && [picker respondsToSelector:NSSelectorFromString(@"setAllowsMultipleSelection:")])
