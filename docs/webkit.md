@@ -54,7 +54,7 @@ how the move was made and how to make the next one is in [build](build.md).
 
 ## flags
 
-the cmake options that shape the port: `PORT=Yozora`, `ENABLE_JIT` and `ENABLE_DFG_JIT` on, `ENABLE_FTL_JIT` off, `ENABLE_VIDEO`, `ENABLE_MEDIA_SOURCE`, `ENABLE_OFFSCREEN_CANVAS`, `ENABLE_WEBGL` (set by `YOZORA_WEBGL`), `USE_JPEGXL`, `ENABLE_STATIC_JSC`, unified builds, system malloc. bundles of cold directories of WebCore are built with `-Os`, see [build](build.md). remote inspector, the sampling profiler and the glib api are off. `ENABLE_WEBASSEMBLY` is forced off for 32 bit arm by javascriptcore itself, see [webassembly](webassembly.md).
+the cmake options that shape the port: `PORT=Yozora`, `ENABLE_JIT` and `ENABLE_DFG_JIT` on, `ENABLE_FTL_JIT` on for arm64 and off for armv7, `ENABLE_VIDEO`, `ENABLE_MEDIA_SOURCE`, `ENABLE_OFFSCREEN_CANVAS`, `ENABLE_WEBGL` (set by `YOZORA_WEBGL`), `USE_JPEGXL`, `ENABLE_STATIC_JSC`, unified builds, system malloc. bundles of cold directories of WebCore are built with `-Os`, see [build](build.md). remote inspector, the sampling profiler and the glib api are off. `ENABLE_WEBASSEMBLY` is forced off for 32 bit arm by javascriptcore itself, see [webassembly](webassembly.md).
 
 ## layout
 
