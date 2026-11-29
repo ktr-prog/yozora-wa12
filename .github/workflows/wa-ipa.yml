@@ -6,7 +6,7 @@ name: wa-ipa
 on:
   workflow_dispatch:
   push:
-    branches: [whatsapp-ios12]
+    branches: [main]
     paths-ignore: ["docs/**", "**.md"]
 
 concurrency:
