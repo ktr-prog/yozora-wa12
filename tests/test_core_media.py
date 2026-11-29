@@ -37,6 +37,8 @@ document.title = [v.canPlayType('video/mp4'), v.canPlayType('video/mp4; codecs="
 <script>var v = document.getElementById('v'); setTimeout(function(){document.title='network:'+v.networkState},100);</script>""",
     "/scheme": b"""<!doctype html><title>start</title><video id=v controls src="file:///etc/passwd" style="position:absolute;left:10px;top:10px;width:200px;height:100px"></video>
 <script>var v = document.getElementById('v'); v.addEventListener('error', function () { document.title = 'error:' + v.error.code; });</script>""",
+    "/overlay": b"""<!doctype html><title>start</title><style>body{margin:0} video{position:absolute;left:10px;top:10px;width:200px;height:100px} button{position:absolute;left:30px;top:60px;width:80px;height:30px}</style>
+<video src="/clip.mp4"></video><button onclick="document.title='clicked'">play</button>""",
 }
 
 
@@ -115,6 +117,9 @@ def main():
     # addresses other than http and https never reach the player
     commands, title = render(binary, port, "/scheme", "tap:100,60")
     assert commands == [] and title == "error:4", (commands, title)
+    # a page control above a video receives the tap at its painted position
+    commands, title = render(binary, port, "/overlay", "tap:60,75")
+    assert title == "clicked", (commands, title)
 
     server.shutdown()
     print("core media: sources, events, commands, gestures, formats and refused addresses passed")

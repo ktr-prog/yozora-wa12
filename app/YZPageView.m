@@ -293,13 +293,11 @@ typedef struct {
         // the page gave it, which has the proportions of the video
         if ([layer isKindOfClass:[AVPlayerLayer class]] && ![((AVPlayerLayer *)layer).videoGravity isEqualToString:AVLayerVideoGravityResize])
             ((AVPlayerLayer *)layer).videoGravity = AVLayerVideoGravityResize;
-        // the picture goes into the layer that holds the video, over its tiles and under the layers
-        // above, so a black background a player page paints under the video (YouTube) does not hide it
-        // and the controls stay over it. an unknown layer puts it under the whole page
+        // the cleared video rectangle exposes the picture under the tiles, while controls painted
+        // later in the same tiles remain above it
         if (place.host) {
-            // the tiles that come later are added over it, so it is put last again whenever it is not
-            if (layer.superlayer != place.host || [place.host.sublayers lastObject] != layer)
-                [place.host addSublayer:layer];
+            if (layer.superlayer != place.host)
+                [place.host insertSublayer:layer atIndex:0];
             if (!CGRectEqualToRect(layer.frame, place.frame))
                 layer.frame = place.frame;
         } else {
