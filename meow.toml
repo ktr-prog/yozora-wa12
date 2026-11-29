@@ -3191,6 +3191,7 @@ files = [
   "wa/WALinkController.m",
   "wa/WAChatsController.m",
   "wa/WAChatController.m",
+  "core/yozora_divdc3.c",
 ]
 
 [verify.wa-release-arm64]
