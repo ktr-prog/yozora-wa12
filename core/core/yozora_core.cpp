@@ -262,6 +262,14 @@ static void initialize_javascript_on_core()
         // without memory and every script in the interpreter
         bool jit = !std::getenv("YOZORA_NO_JIT") && jit_requested.load();
         JSC::Options::useJIT() = jit;
+#if ENABLE(WEBASSEMBLY)
+        // the first call from a script into a webassembly function aborted the core on an iPad mini 2 (ios 12.5.7, A7, no jit) 1 s after the
+        // launch of economist.com and ebay.com, every launch: operationJSToWasmEntryWrapperBuildReturnFrame read the signature of the callee
+        // as a function and the variant held another alternative, std::terminate. the interpreter entry is what runs without the jit, so
+        // the page sees no WebAssembly and takes its fallback. JSC_useWasm in the environment still decides when it is set
+        if (!jit && !std::getenv("JSC_useWasm"))
+            JSC::Options::useWasm() = false;
+#endif
 #if ENABLE(DFG_JIT)
         // upstream leaves DFG off on 32-bit even when the port builds it
         if (!std::getenv("JSC_useDFGJIT"))
