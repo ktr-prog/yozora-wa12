@@ -104,6 +104,9 @@ jobs:
           echo "YOZORA_TC=$tc" >> "$GITHUB_ENV"
           echo "MEOW_TC=$tc" >> "$GITHUB_ENV"
 
+      - name: the pinned downloads
+        run: python3 .github/scripts/check_urls.py
+
       - name: host tests of the fork
         run: |
           node tests/test_wa_bridge.js

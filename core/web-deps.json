@@ -5,7 +5,11 @@
     "url": "https://zlib.net/zlib-1.3.2.tar.xz",
     "size": 1320064,
     "sha256": "d7a0654783a4da529d1bb793b7ad9c3318020af77667bcae35f95d0e42a792f3",
-    "directory": "zlib-1.3.2"
+    "directory": "zlib-1.3.2",
+    "mirrors": [
+      "https://zlib.net/fossils/zlib-1.3.2.tar.xz",
+      "https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.xz"
+    ]
   },
   "zlibng": {
     "version": "2.3.3",
