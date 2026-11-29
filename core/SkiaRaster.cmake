@@ -1,5 +1,5 @@
 get_target_property(raster_sources Skia SOURCES)
-if (CMAKE_SYSTEM_NAME STREQUAL "iOS" AND CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
+if (CMAKE_SYSTEM_NAME STREQUAL "iOS" AND (CMAKE_OSX_ARCHITECTURES STREQUAL "arm64" OR CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64"))
     enable_language(OBJCXX)
     list(FILTER raster_sources EXCLUDE REGEX "^src/gpu/ganesh/gl/")
     set(metal_sources

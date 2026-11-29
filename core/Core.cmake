@@ -52,7 +52,9 @@ function(yozora_add_core)
         "${yozora_root}/core/yozora_keys.c"
         "${yozora_root}/core/yozora_motion.c"
         "${yozora_root}/core/yozora_zoom.c" "${yozora_root}/core/yozora_debug.c" "${yozora_root}/core/yozora_translate.c" "${yozora_root}/core/yozora_transfer.c" "${yozora_root}/core/yozora_color.c" "${yozora_root}/core/yozora_render_plan.c" "${yozora_root}/core/yozora_signin.c")
-    if (CMAKE_SYSTEM_NAME STREQUAL "iOS" AND CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
+    # cmake before 4 (policy CMP0126 old, as webkit sets it) drops the CMAKE_OSX_ARCHITECTURES of the toolchain file when the
+    # darwin platform makes its cache entry, and the condition read an empty string: the processor stays arm64
+    if (CMAKE_SYSTEM_NAME STREQUAL "iOS" AND (CMAKE_OSX_ARCHITECTURES STREQUAL "arm64" OR CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64"))
         target_sources(YozoraCore PRIVATE "${yozora_root}/core/core/YozoraMetal.mm")
         target_include_directories(YozoraCore PRIVATE "${CMAKE_SOURCE_DIR}/Source/ThirdParty/skia")
         set_source_files_properties("${yozora_root}/core/core/YozoraMetal.mm" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
