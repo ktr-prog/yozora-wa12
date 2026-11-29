@@ -11,31 +11,51 @@ static UIColor *WARGB(unsigned value) {
 }
 
 + (UIColor *)accentDark {
-    return WARGB(0x008069);
+    return WARGB(0x005c4b);
 }
 
 + (UIColor *)background {
-    return [UIColor whiteColor];
+    return WARGB(0x111b21);
+}
+
++ (UIColor *)bar {
+    return WARGB(0x202c33);
+}
+
++ (UIColor *)primaryText {
+    return WARGB(0xe9edef);
+}
+
++ (UIColor *)separator {
+    return WARGB(0x222d34);
+}
+
++ (UIColor *)field {
+    return WARGB(0x2a3942);
+}
+
++ (UIColor *)selection {
+    return WARGB(0x2a3942);
 }
 
 + (UIColor *)chatBackground {
-    return WARGB(0xefeae2);
+    return WARGB(0x0b141a);
 }
 
 + (UIColor *)ownBubble {
-    return WARGB(0xd9fdd3);
+    return WARGB(0x005c4b);
 }
 
 + (UIColor *)otherBubble {
-    return [UIColor whiteColor];
+    return WARGB(0x202c33);
 }
 
 + (UIColor *)noteBubble {
-    return WARGB(0xe1f2fb);
+    return WARGB(0x182229);
 }
 
 + (UIColor *)secondaryText {
-    return WARGB(0x667781);
+    return WARGB(0x8696a0);
 }
 
 + (UIColor *)readTicks {
@@ -43,11 +63,26 @@ static UIColor *WARGB(unsigned value) {
 }
 
 + (void)styleNavigationBar:(UINavigationBar *)bar {
-    bar.barTintColor = [self accentDark];
-    bar.tintColor = [UIColor whiteColor];
+    bar.barTintColor = [self bar];
+    bar.tintColor = [self primaryText];
     bar.translucent = NO;
-    bar.titleTextAttributes = [NSDictionary dictionaryWithObject:[UIColor whiteColor] forKey:NSForegroundColorAttributeName];
+    bar.titleTextAttributes = [NSDictionary dictionaryWithObject:[self primaryText] forKey:NSForegroundColorAttributeName];
     bar.barStyle = UIBarStyleBlack;
+    // no hairline under the bar, as in whatsapp
+    bar.shadowImage = [[[UIImage alloc] init] autorelease];
+}
+
++ (void)applyAppearance {
+    [[UINavigationBar appearance] setBarTintColor:[self bar]];
+    [[UINavigationBar appearance] setTintColor:[self primaryText]];
+    [[UINavigationBar appearance] setBarStyle:UIBarStyleBlack];
+    [[UINavigationBar appearance] setTranslucent:NO];
+    [[UINavigationBar appearance] setTitleTextAttributes:[NSDictionary dictionaryWithObject:[self primaryText] forKey:NSForegroundColorAttributeName]];
+    [[UITableView appearance] setBackgroundColor:[self background]];
+    [[UITableView appearance] setSeparatorColor:[self separator]];
+    [[UITableViewCell appearance] setBackgroundColor:[self background]];
+    [[UIRefreshControl appearance] setTintColor:[self secondaryText]];
+    [[UIActivityIndicatorView appearance] setColor:[self secondaryText]];
 }
 
 + (UIEdgeInsets)safeInsetsOfView:(UIView *)view {
@@ -65,7 +100,7 @@ static UIColor *WARGB(unsigned value) {
         [letters appendString:[[word substringWithRange:first] uppercaseString]];
     }
     // a steady color for each name, from a small palette
-    static const unsigned palette[] = { 0x25d366, 0x34b7f1, 0xf15c6d, 0xa166d4, 0xffa52e, 0x3aa38a, 0x5f66cd };
+    static const unsigned palette[] = { 0x1f7a5c, 0x1d6a8f, 0x9c3b4a, 0x6b4a91, 0xa36b1e, 0x2c6e62, 0x48508f };
     unsigned hash = (unsigned)[name hash];
     UIColor *color = WARGB(palette[hash % (sizeof palette / sizeof palette[0])]);
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(side, side), NO, 0);

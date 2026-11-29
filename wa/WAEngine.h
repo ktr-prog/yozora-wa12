@@ -2,8 +2,7 @@
 #include "yozora_core.h"
 
 /* one hidden page of web.whatsapp.com, the native screens are drawn from what wa-bridge.js reads out of it.
-   the page is never on the screen unless the person opens it (WAPageController), the core keeps running it
-   behind the chat screens. main thread only, the scripts of the bridge run on a queue of their own */
+   the page is never on the screen, the core keeps running it behind the chat screens. main thread only, the scripts of the bridge run on a queue of their own */
 
 typedef enum {
     WAPhaseStarting,
@@ -47,13 +46,14 @@ extern NSString *const WAEngineNewMessagesNotification;
     NSDictionary *_chat;
     NSString *_openName;
     NSString *_wantedChat;
+    NSString *_requestedChat;
     NSMutableDictionary *_lastUnread;
     NSInteger _totalUnread;
     BOOL _polling;
     NSInteger _busy;
     BOOL _paused;
-    BOOL _pageShown;
-    BOOL _hiddenSize;
+    NSInteger _qrAnswers;
+    NSMutableDictionary *_avatarAddresses;
     BOOL _sending;
     NSMutableArray *_outbox;
     NSCache *_images;
@@ -95,13 +95,12 @@ extern NSString *const WAEngineNewMessagesNotification;
 - (void)logOut:(void (^)(BOOL done))completion;
 /* the picture of a message, from the page */
 - (void)imageForMessage:(NSString *)identifier completion:(void (^)(UIImage *image))completion;
-- (void)avatarAtAddress:(NSString *)address completion:(void (^)(UIImage *image))completion;
+/* the picture of a chat: the saved one at once, a newer one from the servers of whatsapp after it */
+- (void)avatarOfChat:(NSDictionary *)chat completion:(void (^)(UIImage *image))completion;
+/* the shape of the page, without text, for a report when whatsapp changed its markup */
+- (void)diagnose:(void (^)(NSString *report))completion;
 /* reads the page again now instead of at the next tick */
 - (void)refreshNow;
-
-/* the screen of the page takes the scenes of the core and sizes it to itself while it is shown */
-- (void)pageWillShowWithSize:(CGSize)size scale:(CGFloat)scale;
-- (void)pageDidHide;
 
 /* the life of the app: the page goes on for the time the system gives a hidden app, then holds still */
 - (void)applicationDidEnterBackground;

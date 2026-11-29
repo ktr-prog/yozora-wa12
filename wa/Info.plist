@@ -19,8 +19,9 @@
     <key>CFBundleIcons</key><dict>
         <key>CFBundlePrimaryIcon</key><dict>
             <key>CFBundleIconFiles</key><array>
+                <string>Icon-29</string>
+                <string>Icon-40</string>
                 <string>Icon-60</string>
-                <string>Icon-76</string>
             </array>
             <key>UIPrerenderedIcon</key><true/>
         </dict>
@@ -28,7 +29,10 @@
     <key>CFBundleIcons~ipad</key><dict>
         <key>CFBundlePrimaryIcon</key><dict>
             <key>CFBundleIconFiles</key><array>
+                <string>Icon-29</string>
+                <string>Icon-40</string>
                 <string>Icon-76</string>
+                <string>Icon-83.5</string>
             </array>
             <key>UIPrerenderedIcon</key><true/>
         </dict>
@@ -44,8 +48,7 @@
         <string>UIInterfaceOrientationLandscapeRight</string>
     </array>
     <key>UIViewControllerBasedStatusBarAppearance</key><true/>
+    <!-- dark only: the status bar is light from the launch on -->
+    <key>UIStatusBarStyle</key><string>UIStatusBarStyleLightContent</string>
     <key>CADisableMinimumFrameDurationOnPhone</key><true/>
-    <!-- the files a chat hands over land in Documents/Downloads, which the Files app shows -->
-    <key>UIFileSharingEnabled</key><true/>
-    <key>LSSupportsOpeningDocumentsInPlace</key><true/>
 </dict></plist>

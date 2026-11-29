@@ -1,4 +1,5 @@
 #import "WAEngine.h"
+#import "WAStore.h"
 #import <QuartzCore/QuartzCore.h>
 #import <CoreImage/CoreImage.h>
 #include "webgl/yozora_gl.h"
@@ -150,10 +151,12 @@ static NSString *WADirectory(NSSearchPathDirectory root, NSString *name) {
     _images = [[NSCache alloc] init];
     [_images setCountLimit:120];
     _imageWaiters = [[NSMutableDictionary alloc] init];
+    _avatarAddresses = [[NSMutableDictionary alloc] init];
     _console = [[NSMutableArray alloc] init];
     _backgroundTask = UIBackgroundTaskInvalid;
-    _chats = [[NSArray alloc] init];
-    _hiddenSize = YES;
+    // the chats of the last time, shown before the page is up, and with no connection at all
+    _chats = [[[WAStore sharedStore] chats] retain];
+    _topChats = [_chats retain];
     return self;
 }
 
@@ -205,6 +208,7 @@ static NSString *WADirectory(NSSearchPathDirectory root, NSString *name) {
     // the page runs its animation frames at 30 a second: half the work for pixels nobody sees
     options.reduce_motion = 1;
     options.web_fonts = 1;
+    // the page is never on the screen, light keeps the login code as it was scanned: dark modules on white
     options.dark_appearance = 0;
     options.webgl = 0;
     // links are opened by the native screens, the page never sends the person to another app
@@ -300,12 +304,10 @@ static NSString *WADirectory(NSSearchPathDirectory root, NSString *name) {
     (void)timer;
     if (!_core || _paused)
         return;
-    if (!_pageShown) {
-        // nobody draws these, but a scene left in the core holds its tiles
-        yozora_scene *scene = yozora_core_take_scene(_core);
-        if (scene)
-            yozora_scene_release(scene);
-    }
+    // nobody draws these, but a scene left in the core holds its tiles
+    yozora_scene *scene = yozora_core_take_scene(_core);
+    if (scene)
+        yozora_scene_release(scene);
     char line[1024];
     while (yozora_core_take_console(_core, line, sizeof line)) {
         NSString *text = [NSString stringWithUTF8String:line];
@@ -371,9 +373,25 @@ static NSString *WADirectory(NSSearchPathDirectory root, NSString *name) {
     if (!snapshot)
         return;
     NSString *phase = WAString([snapshot objectForKey:@"phase"]);
+    _qrAnswers = [phase isEqualToString:@"qr"] ? _qrAnswers + 1 : 0;
     if ([phase isEqualToString:@"qr"]) {
         [self takeQR:WADict([snapshot objectForKey:@"qr"])];
-        [self setPhase:WAPhaseQR];
+        // a linked phone sees the code only when whatsapp ended the link (logged out on the phone, two weeks unused):
+        // the code has to stand for a few answers before the saved chats of that account go
+        WAStore *store = [WAStore sharedStore];
+        if (store.linked && _qrAnswers >= 3) {
+            NSLog(@"whatsapp: the page asks for a new login, the saved chats go");
+            [store forgetEverything];
+            [_lastUnread removeAllObjects];
+            [_moreChats removeAllObjects];
+            [_topChats release];
+            _topChats = nil;
+            [_chats release];
+            _chats = [[NSArray alloc] init];
+            [self post:WAChangeChats];
+        }
+        if (!store.linked)
+            [self setPhase:WAPhaseQR];
     } else if ([phase isEqualToString:@"syncing"])
         [self setPhase:WAPhaseSyncing];
     else if ([phase isEqualToString:@"unsupported"])
@@ -384,6 +402,7 @@ static NSString *WADirectory(NSSearchPathDirectory root, NSString *name) {
         if (_phase != WAPhaseReady)
             [self setPhase:WAPhaseLoading];
     } else if ([phase isEqualToString:@"ready"]) {
+        [WAStore sharedStore].linked = YES;
         [self setPhase:WAPhaseReady];
         NSDictionary *chats = WADict([snapshot objectForKey:@"chats"]);
         if (chats)
@@ -398,6 +417,12 @@ static NSString *WADirectory(NSSearchPathDirectory root, NSString *name) {
             [chat retain];
             [_chat release];
             _chat = chat;
+            // kept under the name of the row the person tapped, which is the name the chat screen asks the store for
+            if ([[chat objectForKey:@"items"] count] && [_requestedChat length]) {
+                NSMutableDictionary *saved = [[chat mutableCopy] autorelease];
+                [saved setObject:_requestedChat forKey:@"name"];
+                [[WAStore sharedStore] saveChat:saved];
+            }
             [self post:WAChangeChat];
         }
     }
@@ -468,6 +493,8 @@ static NSString *WADirectory(NSSearchPathDirectory root, NSString *name) {
     [all retain];
     [_chats release];
     _chats = all;
+    if ([_topChats count])
+        [[WAStore sharedStore] saveChats:_chats];
     [self post:WAChangeChats];
 }
 
@@ -505,6 +532,8 @@ static NSString *WADirectory(NSSearchPathDirectory root, NSString *name) {
     }
     [_wantedChat release];
     _wantedChat = [name copy];
+    [_requestedChat release];
+    _requestedChat = [name copy];
     [_chat release];
     _chat = nil;
     [self post:WAChangeChat];
@@ -519,8 +548,16 @@ static NSString *WADirectory(NSSearchPathDirectory root, NSString *name) {
     [self tryOpen:name at:[chat objectForKey:@"at"] attempt:0 completion:completion];
 }
 
-// a tap of the core where the row is: the page sees a real click. a row out of the document is scrolled to first,
-// and a tap that did not open the chat is followed by script events on the row
+static BOOL WASameName(NSString *one, NSString *other) {
+    if (![one length] || ![other length])
+        return NO;
+    return [one isEqual:other] || [one localizedCaseInsensitiveContainsString:other] || [other localizedCaseInsensitiveContainsString:one];
+}
+
+// three ways to open a row, in turn until one works: a tap of the core where the row is (a real click for the page),
+// script events on the innermost box of the row, the row focused and enter pressed. a row out of the document is scrolled
+// to first. the chat is open when the page marks the row selected, its header shows the name, or a chat other than the
+// one before came up
 - (void)tryOpen:(NSString *)name at:(NSNumber *)at attempt:(int)attempt completion:(void (^)(BOOL opened))completion {
     void (^done)(BOOL) = [[completion copy] autorelease];
     void (^finish)(BOOL) = ^(BOOL opened) {
@@ -529,7 +566,7 @@ static NSString *WADirectory(NSSearchPathDirectory root, NSString *name) {
         if (done)
             done(opened);
     };
-    if (![name isEqual:_wantedChat] || attempt > 10 || !_core) {
+    if (![name isEqual:_wantedChat] || attempt > 11 || !_core || _phase != WAPhaseReady) {
         finish(NO);
         return;
     }
@@ -547,31 +584,43 @@ static NSString *WADirectory(NSSearchPathDirectory root, NSString *name) {
             finish(NO);
             return;
         }
-        CGPoint point = WAPoint(target);
-        if (_core && _hiddenSize)
-            yozora_core_tap(_core, (int)point.x, (int)point.y);
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            [self call:@"WA.snapshot({}).open" completion:^(id open) {
-                NSString *header = WAString(open);
-                // the header can write the name a little differently from the row (a saved name against a push name, marks of direction)
-                BOOL same = [header isEqual:name] || ([header length] && ([header localizedCaseInsensitiveContainsString:name]
-                                                                         || [name localizedCaseInsensitiveContainsString:header]));
-                if (same && [name isEqual:_wantedChat]) {
-                    [_openName release];
-                    _openName = [header copy];
-                    [_wantedChat release];
-                    _wantedChat = [header copy];
-                    finish(YES);
-                    return;
-                }
-                [self call:[NSString stringWithFormat:@"WA.clickChat(%@)", WALiteral(name)] completion:^(id clicked) {
-                    (void)clicked;
-                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                        [self tryOpen:name at:at attempt:attempt + 2 completion:done];
-                    });
+        NSString *before = [[WAString([target objectForKey:@"before"]) copy] autorelease];
+        int way = attempt % 3;
+        void (^check)(void) = ^{
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                [self call:@"WA.openState()" completion:^(id state) {
+                    NSDictionary *now = WADict(state);
+                    NSString *open = WAString([now objectForKey:@"open"]);
+                    BOOL hasMain = [[now objectForKey:@"hasMain"] boolValue];
+                    BOOL opened = hasMain && ([WAString([now objectForKey:@"selected"]) isEqual:name]
+                                              || WASameName(WAString([now objectForKey:@"header"]), name)
+                                              || ([open length] && ![open isEqual:before]));
+                    NSLog(@"whatsapp: open way %d: main %d selected %d header %d", way, hasMain,
+                          [WAString([now objectForKey:@"selected"]) isEqual:name], WASameName(WAString([now objectForKey:@"header"]), name));
+                    if (opened && [name isEqual:_wantedChat]) {
+                        [_openName release];
+                        _openName = [([open length] ? open : name) copy];
+                        // the snapshots name the chat as openName of the bridge: the chat screen follows that name
+                        [_wantedChat release];
+                        _wantedChat = [_openName copy];
+                        finish(YES);
+                        return;
+                    }
+                    [self tryOpen:name at:at attempt:attempt + 1 completion:done];
                 }];
+            });
+        };
+        if (way == 0) {
+            CGPoint point = WAPoint(target);
+            yozora_core_tap(_core, (int)point.x, (int)point.y);
+            check();
+        } else {
+            NSString *call = [NSString stringWithFormat:@"WA.%@(%@)", way == 1 ? @"clickChat" : @"keyChat", WALiteral(name)];
+            [self call:call completion:^(id fired) {
+                (void)fired;
+                check();
             }];
-        });
+        }
     }];
 }
 
@@ -655,7 +704,7 @@ static NSString *WADirectory(NSSearchPathDirectory root, NSString *name) {
             return;
         }
         // the focus a script gave is enough for the core to type into; a page that wants a click gets one
-        if (yozora_core_input_kind(_core) == YOZORA_INPUT_NONE && _hiddenSize) {
+        if (yozora_core_input_kind(_core) == YOZORA_INPUT_NONE) {
             CGPoint point = WAPoint(answer);
             yozora_core_tap(_core, (int)point.x, (int)point.y);
         }
@@ -755,6 +804,7 @@ static NSString *WADirectory(NSSearchPathDirectory root, NSString *name) {
             yozora_clear_site_data();
         }
         [self leaveChat];
+        [[WAStore sharedStore] forgetEverything];
         [_lastUnread removeAllObjects];
         [_moreChats removeAllObjects];
         [_topChats release];
@@ -796,8 +846,17 @@ static NSString *WADirectory(NSSearchPathDirectory root, NSString *name) {
     if (![identifier length])
         return;
     UIImage *cached = [_images objectForKey:identifier];
+    if (!cached) {
+        cached = [[WAStore sharedStore] pictureOfMessage:identifier];
+        if (cached)
+            [_images setObject:cached forKey:identifier];
+    }
     if (cached) {
         completion(cached);
+        return;
+    }
+    if (_phase != WAPhaseReady) {
+        completion(nil);
         return;
     }
     NSMutableArray *waiters = [_imageWaiters objectForKey:identifier];
@@ -810,8 +869,10 @@ static NSString *WADirectory(NSSearchPathDirectory root, NSString *name) {
     NSString *expression = [NSString stringWithFormat:@"WA.image(%@,%d)", WALiteral(identifier), (int)(240 * [[UIScreen mainScreen] scale])];
     [self call:expression completion:^(id answer) {
         UIImage *image = WAImageFromDataAddress(WAString([WADict(answer) objectForKey:@"data"]));
-        if (image)
+        if (image) {
             [_images setObject:image forKey:identifier];
+            [[WAStore sharedStore] savePicture:image ofMessage:identifier];
+        }
         NSArray *list = [[[_imageWaiters objectForKey:identifier] retain] autorelease];
         [_imageWaiters removeObjectForKey:identifier];
         for (id waiter in list)
@@ -819,18 +880,33 @@ static NSString *WADirectory(NSSearchPathDirectory root, NSString *name) {
     }];
 }
 
-// the pictures of the chats are on the servers of whatsapp under signed addresses that need no cookie
-- (void)avatarAtAddress:(NSString *)address completion:(void (^)(UIImage *image))completion {
-    NSURL *url = [address length] ? [NSURL URLWithString:address] : nil;
-    if (!url || ![[url scheme] isEqualToString:@"https"]) {
+// the pictures of the chats are on the servers of whatsapp under signed addresses that need no cookie. the address changes,
+// the picture is kept under the name of the chat
+- (void)avatarOfChat:(NSDictionary *)chat completion:(void (^)(UIImage *image))completion {
+    NSString *name = [chat objectForKey:@"name"];
+    NSString *address = [chat objectForKey:@"avatar"];
+    if (![name isKindOfClass:[NSString class]] || ![name length]) {
         completion(nil);
         return;
     }
-    UIImage *cached = [_images objectForKey:address];
-    if (cached) {
+    NSString *key = [@"avatar:" stringByAppendingString:name];
+    UIImage *cached = [_images objectForKey:key];
+    if (!cached) {
+        cached = [[WAStore sharedStore] avatarOfChat:name];
+        if (cached)
+            [_images setObject:cached forKey:key];
+    }
+    NSURL *url = [address isKindOfClass:[NSString class]] && [address length] ? [NSURL URLWithString:address] : nil;
+    BOOL fresh = [[_avatarAddresses objectForKey:name] isEqual:address];
+    if (cached)
         completion(cached);
+    // a known picture is fetched again once per launch, when its address changed
+    if (!url || ![[url scheme] isEqualToString:@"https"] || fresh || _phase != WAPhaseReady) {
+        if (!cached)
+            completion(nil);
         return;
     }
+    [_avatarAddresses setObject:address forKey:name];
     void (^done)(UIImage *) = [[completion copy] autorelease];
     NSCache *images = _images;
     NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
@@ -838,31 +914,23 @@ static NSString *WADirectory(NSSearchPathDirectory root, NSString *name) {
         (void)error;
         UIImage *image = data ? [UIImage imageWithData:data] : nil;
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (image)
-                [images setObject:image forKey:address];
+            if (!image)
+                return;
+            [images setObject:image forKey:key];
+            [[WAStore sharedStore] saveAvatar:image ofChat:name];
             done(image);
         });
     }];
     [task resume];
 }
 
-#pragma mark the screen of the page
-
-- (void)pageWillShowWithSize:(CGSize)size scale:(CGFloat)scale {
-    _pageShown = YES;
-    _hiddenSize = NO;
-    if (_core)
-        yozora_core_resize(_core, (unsigned)size.width, (unsigned)size.height, (float)scale);
-    yozora_set_economy_raster(0);
-}
-
-- (void)pageDidHide {
-    _pageShown = NO;
-    _hiddenSize = YES;
-    yozora_set_economy_raster(1);
-    if (_core)
-        yozora_core_resize(_core, WAHiddenWidth, WAHiddenHeight, 1.0f);
-    [self refreshNow];
+- (void)diagnose:(void (^)(NSString *report))completion {
+    void (^done)(NSString *) = [[completion copy] autorelease];
+    [self call:@"WA.diagnose()" completion:^(id answer) {
+        NSString *text = WAString([WADict(answer) objectForKey:@"text"]);
+        done([NSString stringWithFormat:@"phase %d linked %d chats %lu\n%@", (int)_phase, [WAStore sharedStore].linked,
+                                        (unsigned long)[_chats count], text ? text : @"(the page did not answer)"]);
+    }];
 }
 
 #pragma mark the life of the app
@@ -948,10 +1016,12 @@ static NSString *WADirectory(NSSearchPathDirectory root, NSString *name) {
     [_chat release];
     [_openName release];
     [_wantedChat release];
+    [_requestedChat release];
     [_lastUnread release];
     [_outbox release];
     [_images release];
     [_imageWaiters release];
+    [_avatarAddresses release];
     [_console release];
     [super dealloc];
 }

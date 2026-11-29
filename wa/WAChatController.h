@@ -20,6 +20,7 @@
     BOOL _group;
     BOOL _loadingOlder;
     BOOL _opened;
+    BOOL _openingNow;
     CFTimeInterval _lastOlder;
 }
 - (id)initWithChat:(NSDictionary *)chat;

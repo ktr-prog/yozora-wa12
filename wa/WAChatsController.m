@@ -3,7 +3,6 @@
 #import "WAEngine.h"
 #import "WATheme.h"
 #import "WAChatController.h"
-#import "WAPageController.h"
 
 static const CGFloat WAChatRowHeight = 72;
 static const CGFloat WAAvatarSide = 50;
@@ -27,6 +26,10 @@ static const CGFloat WAAvatarSide = 50;
     self = [super initWithStyle:style reuseIdentifier:identifier];
     if (!self)
         return nil;
+    self.backgroundColor = [WATheme background];
+    UIView *selected = [[[UIView alloc] init] autorelease];
+    selected.backgroundColor = [WATheme selection];
+    self.selectedBackgroundView = selected;
     _avatar = [[UIImageView alloc] init];
     _avatar.layer.cornerRadius = WAAvatarSide / 2;
     _avatar.clipsToBounds = YES;
@@ -34,6 +37,7 @@ static const CGFloat WAAvatarSide = 50;
     [self.contentView addSubview:_avatar];
     _name = [[UILabel alloc] init];
     _name.font = [UIFont systemFontOfSize:17 weight:UIFontWeightMedium];
+    _name.textColor = [WATheme primaryText];
     [self.contentView addSubview:_name];
     _time = [[UILabel alloc] init];
     _time.font = [UIFont systemFontOfSize:13];
@@ -45,7 +49,7 @@ static const CGFloat WAAvatarSide = 50;
     [self.contentView addSubview:_preview];
     _badge = [[UILabel alloc] init];
     _badge.font = [UIFont boldSystemFontOfSize:13];
-    _badge.textColor = [UIColor whiteColor];
+    _badge.textColor = [WATheme background];
     _badge.textAlignment = NSTextAlignmentCenter;
     _badge.layer.cornerRadius = 10;
     _badge.clipsToBounds = YES;
@@ -68,27 +72,24 @@ static const CGFloat WAAvatarSide = 50;
     _preview.text = [chat objectForKey:@"preview"];
     _badge.hidden = unread <= 0;
     _badge.text = unread > 0 ? [NSString stringWithFormat:@"%ld", (long)unread] : nil;
-    _badge.backgroundColor = muted ? [UIColor colorWithWhite:0.7 alpha:1] : [WATheme accent];
+    _badge.backgroundColor = muted ? [WATheme secondaryText] : [WATheme accent];
     NSMutableString *flags = [NSMutableString string];
     if (muted)
         [flags appendString:@"\U0001F507"];
     if ([[chat objectForKey:@"pinned"] boolValue])
         [flags appendString:@"\U0001F4CC"];
     _flags.text = flags;
-    NSString *address = [chat objectForKey:@"avatar"];
-    [address retain];
+    // the name the cell shows now: a reused cell drops a picture that comes for the chat before
+    [name retain];
     [_avatarAddress release];
-    _avatarAddress = address;
+    _avatarAddress = name;
     _avatar.image = [WATheme placeholderForName:name side:WAAvatarSide];
-    if ([address length]) {
-        [self retain];
-        [[WAEngine sharedEngine] avatarAtAddress:address completion:^(UIImage *image) {
-            // a reused cell shows another chat by now
-            if (image && [_avatarAddress isEqualToString:address])
-                _avatar.image = image;
-            [self release];
-        }];
-    }
+    [self retain];
+    [[WAEngine sharedEngine] avatarOfChat:chat completion:^(UIImage *image) {
+        if (image && [_avatarAddress isEqualToString:name])
+            _avatar.image = image;
+        [self release];
+    }];
     [self setNeedsLayout];
 }
 
@@ -137,20 +138,34 @@ static const CGFloat WAAvatarSide = 50;
     return self;
 }
 
+- (UIStatusBarStyle)preferredStatusBarStyle {
+    return UIStatusBarStyleLightContent;
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.tableView.rowHeight = WAChatRowHeight;
+    self.tableView.backgroundColor = [WATheme background];
+    self.tableView.separatorColor = [WATheme separator];
+    self.tableView.indicatorStyle = UIScrollViewIndicatorStyleWhite;
+    // no lines under the last row
+    self.tableView.tableFooterView = [[[UIView alloc] init] autorelease];
     self.tableView.separatorInset = UIEdgeInsetsMake(0, 14 + WAAvatarSide + 12, 0, 0);
     [self.tableView registerClass:[WAChatCell class] forCellReuseIdentifier:@"chat"];
     _search = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 44)];
     _search.placeholder = @"Search chats";
     _search.delegate = self;
     _search.searchBarStyle = UISearchBarStyleMinimal;
+    _search.barStyle = UIBarStyleBlack;
+    _search.keyboardAppearance = UIKeyboardAppearanceDark;
+    _search.tintColor = [WATheme accent];
     UIView *header = [[[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 44)] autorelease];
+    header.backgroundColor = [WATheme background];
     _search.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     [header addSubview:_search];
     self.tableView.tableHeaderView = header;
     UIRefreshControl *refresh = [[[UIRefreshControl alloc] init] autorelease];
+    refresh.tintColor = [WATheme secondaryText];
     [refresh addTarget:self action:@selector(pulled:) forControlEvents:UIControlEventValueChanged];
     self.refreshControl = refresh;
     self.navigationItem.rightBarButtonItem = [[[UIBarButtonItem alloc] initWithTitle:@"•••" style:UIBarButtonItemStylePlain
@@ -195,7 +210,7 @@ static const CGFloat WAAvatarSide = 50;
         [self.tableView reloadData];
     }
     NSString *status = nil;
-    if (engine.phase == WAPhaseLoading || engine.phase == WAPhaseStarting)
+    if (engine.phase == WAPhaseLoading || engine.phase == WAPhaseStarting || engine.phase == WAPhaseQR)
         status = @"Connecting…";
     else if (engine.phase == WAPhaseSyncing)
         status = @"Loading chats…";
@@ -269,12 +284,16 @@ static const CGFloat WAAvatarSide = 50;
 
 - (void)showMenu:(UIBarButtonItem *)item {
     UIAlertController *menu = [UIAlertController alertControllerWithTitle:nil message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    [menu addAction:[UIAlertAction actionWithTitle:@"Show the WhatsApp Web page" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+    [menu addAction:[UIAlertAction actionWithTitle:@"Copy diagnostics" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         (void)action;
-        WAPageController *page = [[[WAPageController alloc] init] autorelease];
-        UINavigationController *navigation = [[[UINavigationController alloc] initWithRootViewController:page] autorelease];
-        [WATheme styleNavigationBar:navigation.navigationBar];
-        [self presentViewController:navigation animated:YES completion:nil];
+        [[WAEngine sharedEngine] diagnose:^(NSString *report) {
+            [UIPasteboard generalPasteboard].string = report;
+            UIAlertController *copied = [UIAlertController alertControllerWithTitle:@"Copied"
+                                                                            message:@"The shape of the page, without names or messages, is on the clipboard. Open a chat first to include it."
+                                                                     preferredStyle:UIAlertControllerStyleAlert];
+            [copied addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+            [self presentViewController:copied animated:YES completion:nil];
+        }];
     }]];
     [menu addAction:[UIAlertAction actionWithTitle:@"Reload" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         (void)action;

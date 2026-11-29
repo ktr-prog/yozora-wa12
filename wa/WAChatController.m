@@ -2,7 +2,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import "WAEngine.h"
 #import "WATheme.h"
-#import "WAPageController.h"
+#import "WAStore.h"
 
 static const CGFloat WABubblePadding = 8;
 static const CGFloat WAMetaHeight = 15;
@@ -154,6 +154,7 @@ static WABubbleLayout WALayoutItem(NSDictionary *item, CGFloat width, BOOL showS
     _bubble = [[UIView alloc] init];
     _bubble.layer.cornerRadius = 9;
     _bubble.layer.shadowColor = [UIColor blackColor].CGColor;
+    _bubble.layer.shadowOpacity = 0.25f;
     _bubble.layer.shadowOpacity = 0.08f;
     _bubble.layer.shadowOffset = CGSizeMake(0, 1);
     _bubble.layer.shadowRadius = 0.5f;
@@ -162,7 +163,7 @@ static WABubbleLayout WALayoutItem(NSDictionary *item, CGFloat width, BOOL showS
     _sender.font = WASenderFont();
     [_bubble addSubview:_sender];
     _quoteBox = [[UIView alloc] init];
-    _quoteBox.backgroundColor = [UIColor colorWithWhite:0 alpha:0.05f];
+    _quoteBox.backgroundColor = [UIColor colorWithWhite:0 alpha:0.22f];
     _quoteBox.layer.cornerRadius = 6;
     _quoteBox.layer.borderColor = [WATheme accent].CGColor;
     [_bubble addSubview:_quoteBox];
@@ -175,7 +176,7 @@ static WABubbleLayout WALayoutItem(NSDictionary *item, CGFloat width, BOOL showS
     _picture.contentMode = UIViewContentModeScaleAspectFill;
     _picture.clipsToBounds = YES;
     _picture.layer.cornerRadius = 6;
-    _picture.backgroundColor = [UIColor colorWithWhite:0.85f alpha:1];
+    _picture.backgroundColor = [WATheme field];
     [_bubble addSubview:_picture];
     _text = [[UITextView alloc] init];
     _text.editable = NO;
@@ -185,6 +186,7 @@ static WABubbleLayout WALayoutItem(NSDictionary *item, CGFloat width, BOOL showS
     _text.textContainer.lineFragmentPadding = 0;
     _text.dataDetectorTypes = UIDataDetectorTypeLink | UIDataDetectorTypePhoneNumber;
     _text.font = WATextFont();
+    _text.linkTextAttributes = [NSDictionary dictionaryWithObject:[WATheme readTicks] forKey:NSForegroundColorAttributeName];
     [_bubble addSubview:_text];
     _meta = [[UILabel alloc] init];
     _meta.font = WASmallFont();
@@ -195,7 +197,7 @@ static WABubbleLayout WALayoutItem(NSDictionary *item, CGFloat width, BOOL showS
     _note.font = WASmallFont();
     _note.numberOfLines = 0;
     _note.textAlignment = NSTextAlignmentCenter;
-    _note.textColor = [UIColor colorWithWhite:0.3f alpha:1];
+    _note.textColor = [WATheme secondaryText];
     [_bubble addSubview:_note];
     return self;
 }
@@ -218,7 +220,7 @@ static WABubbleLayout WALayoutItem(NSDictionary *item, CGFloat width, BOOL showS
     }
     NSString *sender = [item objectForKey:@"sender"];
     _sender.text = sender;
-    _sender.textColor = [UIColor colorWithHue:(CGFloat)([sender hash] % 360) / 360.0f saturation:0.7f brightness:0.65f alpha:1];
+    _sender.textColor = [UIColor colorWithHue:(CGFloat)([sender hash] % 360) / 360.0f saturation:0.55f brightness:0.95f alpha:1];
     _sender.frame = layout.sender;
     _quoteBox.frame = layout.quote;
     _quote.text = [item objectForKey:@"quote"];
@@ -232,7 +234,7 @@ static WABubbleLayout WALayoutItem(NSDictionary *item, CGFloat width, BOOL showS
         shown = [item objectForKey:@"caption"];
     _text.text = shown;
     _text.font = WATextFont();
-    _text.textColor = [kind isEqualToString:@"deleted"] || (![body length] && WAKindText(kind)) ? [WATheme secondaryText] : [UIColor blackColor];
+    _text.textColor = [kind isEqualToString:@"deleted"] || (![body length] && WAKindText(kind)) ? [WATheme secondaryText] : [WATheme primaryText];
     _text.frame = layout.text;
     NSString *status = [item objectForKey:@"status"];
     NSString *time = [item objectForKey:@"time"] ? [item objectForKey:@"time"] : @"";
@@ -281,6 +283,7 @@ static WABubbleLayout WALayoutItem(NSDictionary *item, CGFloat width, BOOL showS
     _table.dataSource = self;
     _table.delegate = self;
     _table.backgroundColor = [WATheme chatBackground];
+    _table.indicatorStyle = UIScrollViewIndicatorStyleWhite;
     _table.separatorStyle = UITableViewCellSeparatorStyleNone;
     _table.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
     _table.allowsSelection = NO;
@@ -288,16 +291,19 @@ static WABubbleLayout WALayoutItem(NSDictionary *item, CGFloat width, BOOL showS
     [view addSubview:_table];
 
     _composer = [[UIView alloc] init];
-    _composer.backgroundColor = [UIColor colorWithWhite:0.96f alpha:1];
+    _composer.backgroundColor = [WATheme bar];
     UIView *line = [[[UIView alloc] initWithFrame:CGRectMake(0, 0, view.bounds.size.width, 0.5f)] autorelease];
-    line.backgroundColor = [UIColor colorWithWhite:0.8f alpha:1];
+    line.backgroundColor = [WATheme separator];
     line.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     [_composer addSubview:line];
     _field = [[UITextView alloc] init];
     _field.font = [UIFont systemFontOfSize:17];
     _field.layer.cornerRadius = 18;
-    _field.layer.borderColor = [UIColor colorWithWhite:0.85f alpha:1].CGColor;
-    _field.layer.borderWidth = 0.5f;
+    _field.layer.borderWidth = 0;
+    _field.backgroundColor = [WATheme field];
+    _field.textColor = [WATheme primaryText];
+    _field.keyboardAppearance = UIKeyboardAppearanceDark;
+    _field.tintColor = [WATheme accent];
     _field.textContainerInset = UIEdgeInsetsMake(8, 10, 8, 10);
     _field.delegate = self;
     _field.scrollsToTop = NO;
@@ -305,31 +311,33 @@ static WABubbleLayout WALayoutItem(NSDictionary *item, CGFloat width, BOOL showS
     _placeholder = [[UILabel alloc] init];
     _placeholder.text = @"Message";
     _placeholder.font = _field.font;
-    _placeholder.textColor = [UIColor colorWithWhite:0.7f alpha:1];
+    _placeholder.textColor = [WATheme secondaryText];
     [_field addSubview:_placeholder];
     _send = [[UIButton buttonWithType:UIButtonTypeSystem] retain];
     [_send setTitle:@"Send" forState:UIControlStateNormal];
+    [_send setTitleColor:[WATheme accent] forState:UIControlStateNormal];
+    [_send setTitleColor:[WATheme secondaryText] forState:UIControlStateDisabled];
     _send.titleLabel.font = [UIFont boldSystemFontOfSize:17];
     [_send addTarget:self action:@selector(sendTapped) forControlEvents:UIControlEventTouchUpInside];
     _send.enabled = NO;
     [_composer addSubview:_send];
     [view addSubview:_composer];
 
-    _opening = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleGray];
+    _opening = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhite];
     _opening.hidesWhenStopped = YES;
     [view addSubview:_opening];
 
     UIView *titleView = [[[UIView alloc] initWithFrame:CGRectMake(0, 0, 220, 40)] autorelease];
     _titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(0, 2, 220, 20)];
     _titleLabel.font = [UIFont boldSystemFontOfSize:16];
-    _titleLabel.textColor = [UIColor whiteColor];
+    _titleLabel.textColor = [WATheme primaryText];
     _titleLabel.textAlignment = NSTextAlignmentCenter;
     _titleLabel.text = _name;
     _titleLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     [titleView addSubview:_titleLabel];
     _subtitleLabel = [[UILabel alloc] initWithFrame:CGRectMake(0, 22, 220, 16)];
     _subtitleLabel.font = [UIFont systemFontOfSize:12];
-    _subtitleLabel.textColor = [UIColor colorWithWhite:1 alpha:0.8f];
+    _subtitleLabel.textColor = [WATheme secondaryText];
     _subtitleLabel.textAlignment = NSTextAlignmentCenter;
     _subtitleLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     [titleView addSubview:_subtitleLabel];
@@ -342,19 +350,42 @@ static WABubbleLayout WALayoutItem(NSDictionary *item, CGFloat width, BOOL showS
     [center addObserver:self selector:@selector(engineChanged:) name:WAEngineDidChangeNotification object:nil];
     [center addObserver:self selector:@selector(keyboardWillChange:) name:UIKeyboardWillChangeFrameNotification object:nil];
     [center addObserver:self selector:@selector(keyboardWillHide:) name:UIKeyboardWillHideNotification object:nil];
-    self.navigationItem.rightBarButtonItem = [[[UIBarButtonItem alloc] initWithTitle:@"Web" style:UIBarButtonItemStylePlain
-                                                                              target:self action:@selector(showPage)] autorelease];
-    [_opening startAnimating];
-    _subtitleLabel.text = @"opening…";
+    [center addObserver:self selector:@selector(phaseChanged:) name:WAEngineDidChangeNotification object:nil];
+    // the messages of the last time at once, the page brings the new ones when it has the chat open
+    NSDictionary *saved = [[WAStore sharedStore] chatNamed:_name];
+    if (saved)
+        [self takeChat:saved live:NO];
+    else
+        [_opening startAnimating];
+    [self openLive];
+}
+
+// the chat opened in the page, once the page is up: offline the saved messages stay on the screen
+- (void)openLive {
+    WAEngine *engine = [WAEngine sharedEngine];
+    if (_openingNow || _opened)
+        return;
+    if (engine.phase != WAPhaseReady) {
+        _subtitleLabel.text = @"waiting for network…";
+        return;
+    }
+    _openingNow = YES;
+    _subtitleLabel.text = @"connecting…";
     [self retain];
-    [[WAEngine sharedEngine] openChat:_chatInfo completion:^(BOOL opened) {
+    [engine openChat:_chatInfo completion:^(BOOL opened) {
+        _openingNow = NO;
         _opened = opened;
         if (!opened) {
             [_opening stopAnimating];
-            _subtitleLabel.text = @"could not open this chat";
+            _subtitleLabel.text = [_items count] ? @"saved messages, could not reach the chat" : @"could not open this chat";
         }
         [self release];
     }];
+}
+
+- (void)phaseChanged:(NSNotification *)note {
+    if ([[[note userInfo] objectForKey:@"what"] isEqualToString:WAChangePhase] && self.navigationController.topViewController == self)
+        [self openLive];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -365,6 +396,8 @@ static WABubbleLayout WALayoutItem(NSDictionary *item, CGFloat width, BOOL showS
         [engine openChat:_chatInfo completion:nil];
     else if (engine.chat)
         [self takeEngineChat];
+    else
+        [self openLive];
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
@@ -437,9 +470,18 @@ static WABubbleLayout WALayoutItem(NSDictionary *item, CGFloat width, BOOL showS
     if (!chat || self.navigationController.topViewController != self)
         return;
     _opened = YES;
+    [self takeChat:chat live:YES];
+}
+
+- (void)takeChat:(NSDictionary *)chat live:(BOOL)live {
+    // a chat the page is still filling has no rows yet: the saved ones stay until it has
+    if (live && ![[chat objectForKey:@"items"] count] && [_items count])
+        return;
     [_opening stopAnimating];
+    // online, typing, last seen: only what the page says now, a saved one is old
     NSString *status = [chat objectForKey:@"status"];
-    _subtitleLabel.text = [status length] && ![status isEqualToString:_name] ? status : @"";
+    if (live)
+        _subtitleLabel.text = [status length] && ![status isEqualToString:_name] ? status : @"";
     NSArray *items = [chat objectForKey:@"items"];
     if (![items isKindOfClass:[NSArray class]])
         return;
@@ -571,6 +613,14 @@ static WABubbleLayout WALayoutItem(NSDictionary *item, CGFloat width, BOOL showS
 }
 
 - (void)sendTapped {
+    if ([WAEngine sharedEngine].phase != WAPhaseReady || !_opened) {
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Not connected"
+                                                                       message:@"The message stays in the field. Send it once the chat is connected."
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
     NSString *text = [[_field.text copy] autorelease];
     if (![[text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] length])
         return;
@@ -605,14 +655,6 @@ static WABubbleLayout WALayoutItem(NSDictionary *item, CGFloat width, BOOL showS
         }
         [self release];
     }];
-}
-
-- (void)showPage {
-    [_field resignFirstResponder];
-    WAPageController *page = [[[WAPageController alloc] init] autorelease];
-    UINavigationController *navigation = [[[UINavigationController alloc] initWithRootViewController:page] autorelease];
-    [WATheme styleNavigationBar:navigation.navigationBar];
-    [self presentViewController:navigation animated:YES completion:nil];
 }
 
 - (void)dealloc {

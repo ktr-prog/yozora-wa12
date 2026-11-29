@@ -96,8 +96,17 @@ var WA = (function () {
         return first(['#pane-side', '[aria-label="Chat list"]', '[data-testid="chat-list"]', '#side [role="grid"]', '#side']);
     }
 
+    // the open chat: #main, or the column that holds the field to type in together with a header
     function main() {
-        return q('#main');
+        var found = q('#main');
+        if (found)
+            return found;
+        var field = q('footer [contenteditable="true"]') || q('footer [role="textbox"]');
+        for (var n = field; n && n !== document.body; n = n.parentNode) {
+            if (n.nodeType === 1 && q('header', n) && !q('#pane-side', n) && !q('#side', n))
+                return n;
+        }
+        return null;
     }
 
     function phase() {
@@ -230,12 +239,36 @@ var WA = (function () {
         var header = q('header', m);
         if (!header)
             return '';
-        var title = q('span[title]', header) || q('span[dir="auto"]', header);
-        return title ? (title.getAttribute('title') || text(title)) : '';
+        var title = q('span[dir="auto"][title]', header) || q('span[dir="auto"]', header) || q('span[title]', header);
+        if (title)
+            return (title.getAttribute('title') || text(title)).trim();
+        var first = leaves(header)[0];
+        return first ? first.text : '';
+    }
+
+    // the row whatsapp marks as the open chat
+    function selectedName() {
+        var pane = side();
+        if (!pane)
+            return '';
+        var marked = q('[aria-selected="true"]', pane);
+        if (!marked)
+            return '';
+        var row = marked.closest('[role="listitem"]') || marked.closest('[role="row"]') || marked;
+        var title = q('span[title]', row);
+        return title ? title.getAttribute('title') : '';
+    }
+
+    // the name of the open chat: the selected row first, it is the same text as in the list
+    function openName() {
+        if (!main())
+            return '';
+        return selectedName() || headerName();
     }
 
     function headerStatus() {
-        var header = q('#main header');
+        var m = main();
+        var header = m && q('header', m);
         if (!header)
             return '';
         var name = headerName();
@@ -363,7 +396,7 @@ var WA = (function () {
         });
         if (items.length > limit)
             items = items.slice(items.length - limit);
-        return { name: headerName(), status: headerStatus(), items: items };
+        return { name: openName(), status: headerStatus(), items: items };
     }
 
     function rowNamed(name) {
@@ -409,7 +442,8 @@ var WA = (function () {
             if (answer.phase === 'ready') {
                 if (options.chats)
                     answer.chats = chats();
-                answer.open = headerName();
+                answer.open = openName();
+                answer.hasMain = !!main();
                 if (options.messages)
                     answer.chat = messages(options.limit || 200);
             }
@@ -442,7 +476,12 @@ var WA = (function () {
                 return { ok: false, retry: true };
             }
             var cell = q('[role="gridcell"]', row) || row;
-            return { ok: true, point: rect(cell) };
+            return { ok: true, point: rect(cell), before: openName() };
+        },
+
+        // after a tap: what is open now. the interface compares it with the name of the row and with before
+        openState: function () {
+            return { open: openName(), selected: selectedName(), header: headerName(), hasMain: !!main() };
         },
 
         // the second way to open a chat, for when the tap of the core did not: script events on the row
@@ -450,8 +489,24 @@ var WA = (function () {
             var row = rowNamed(name);
             if (!row)
                 return { ok: false };
-            var cell = q('[role="gridcell"]', row) || q('[tabindex]', row) || row;
-            fire(cell, ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']);
+            // the handler sits on one of the nested boxes of the row, which one changes with the versions of the page:
+            // the events go to the innermost box under the name, they bubble up through all the others
+            var title = q('span[title]', row);
+            var target = (title && title.parentNode) || q('[role="gridcell"]', row) || row;
+            fire(target, ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']);
+            return { ok: true };
+        },
+
+        // the third way: the row focused and enter pressed, as the keyboard of a computer opens it
+        keyChat: function (name) {
+            var row = rowNamed(name);
+            if (!row)
+                return { ok: false };
+            var focusable = row.hasAttribute('tabindex') ? row : (q('[tabindex]', row) || row.closest('[tabindex]') || row);
+            try { focusable.focus(); } catch (e) {}
+            ['keydown', 'keypress', 'keyup'].forEach(function (kind) {
+                focusable.dispatchEvent(new KeyboardEvent(kind, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+            });
             return { ok: true };
         },
 
@@ -581,6 +636,53 @@ var WA = (function () {
             } catch (e) {
                 return { ok: false };
             }
+        },
+
+        // the shape of the page around the chat list and the open chat, with no text, names or pictures in it: tags, ids,
+        // roles, data-icon, data-testid, tabindex, aria-selected, and whether an aria-label is there. for a report when the
+        // markup of whatsapp changed
+        diagnose: function () {
+            var lines = [];
+            var keep = ['id', 'role', 'data-icon', 'data-testid', 'tabindex', 'aria-selected', 'contenteditable', 'data-tab'];
+            var walk = function (node, depth, budget) {
+                if (!node || node.nodeType !== 1 || lines.length >= budget || depth > 14)
+                    return;
+                var parts = [node.tagName.toLowerCase()];
+                keep.forEach(function (a) {
+                    if (node.hasAttribute(a))
+                        parts.push(a + '=' + String(node.getAttribute(a)).slice(0, 30));
+                });
+                if (node.hasAttribute('title'))
+                    parts.push('title');
+                if (node.hasAttribute('aria-label'))
+                    parts.push('aria-label');
+                if (node.hasAttribute('data-id'))
+                    parts.push('data-id=' + String(node.getAttribute('data-id')).slice(0, 5));
+                if (node.hasAttribute('data-pre-plain-text'))
+                    parts.push('data-pre-plain-text');
+                lines.push(new Array(depth + 1).join(' ') + parts.join(' '));
+                for (var c = node.firstElementChild; c; c = c.nextElementSibling)
+                    walk(c, depth + 1, budget);
+            };
+            var pane = side();
+            lines.push('phase ' + phase() + ' main ' + !!main() + ' open ' + (openName() ? 'yes' : 'no') + ' rows ' + (pane ? rowsOf(pane).length : 0));
+            if (pane) {
+                lines.push('-- first row');
+                walk(rowsOf(pane)[0], 0, 80);
+            }
+            var m = main();
+            if (m) {
+                lines.push('-- header');
+                walk(q('header', m), 0, 140);
+                lines.push('-- first message');
+                walk(q('[data-id]', m), 0, 200);
+                lines.push('-- footer');
+                walk(q('footer', m), 0, 260);
+            } else {
+                lines.push('-- app');
+                walk(q('#app'), 0, 200);
+            }
+            return { text: lines.join('\n') };
         },
 
         // logging out the way the page does it, so the phone drops this device from its list: the menu of the side bar,

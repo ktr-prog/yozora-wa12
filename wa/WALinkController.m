@@ -2,7 +2,6 @@
 #import <QuartzCore/QuartzCore.h>
 #import "WAEngine.h"
 #import "WATheme.h"
-#import "WAPageController.h"
 
 @implementation WALinkController
 
@@ -18,14 +17,14 @@
     _title = [[UILabel alloc] init];
     _title.text = @"Link this iPhone";
     _title.font = [UIFont systemFontOfSize:26 weight:UIFontWeightLight];
-    _title.textColor = [UIColor colorWithWhite:0.2 alpha:1];
+    _title.textColor = [WATheme primaryText];
     _title.textAlignment = NSTextAlignmentCenter;
     [_scroll addSubview:_title];
 
     _codeFrame = [[UIView alloc] init];
     _codeFrame.backgroundColor = [UIColor whiteColor];
-    _codeFrame.layer.borderColor = [UIColor colorWithWhite:0.88 alpha:1].CGColor;
-    _codeFrame.layer.borderWidth = 1;
+    // the code stays dark on white: phones read it best that way, and the page draws it so
+    _codeFrame.layer.borderWidth = 0;
     _codeFrame.layer.cornerRadius = 8;
     [_scroll addSubview:_codeFrame];
     _code = [[UIImageView alloc] init];
@@ -47,7 +46,7 @@
     _steps = [[UILabel alloc] init];
     _steps.numberOfLines = 0;
     _steps.font = [UIFont systemFontOfSize:16];
-    _steps.textColor = [UIColor colorWithWhite:0.25 alpha:1];
+    _steps.textColor = [WATheme primaryText];
     _steps.text = @"1.  Open WhatsApp on your phone\n"
                   @"2.  Tap Settings (iPhone) or the menu ⋮ (Android)\n"
                   @"3.  Tap Linked devices, then Link a device\n"
@@ -57,14 +56,10 @@
     _reload = [[UIButton buttonWithType:UIButtonTypeSystem] retain];
     [_reload setTitle:@"Get a new code" forState:UIControlStateNormal];
     _reload.titleLabel.font = [UIFont boldSystemFontOfSize:16];
+    [_reload setTitleColor:[WATheme accent] forState:UIControlStateNormal];
     [_reload addTarget:self action:@selector(reloadCode) forControlEvents:UIControlEventTouchUpInside];
     [_scroll addSubview:_reload];
 
-    _page = [[UIButton buttonWithType:UIButtonTypeSystem] retain];
-    [_page setTitle:@"Show the WhatsApp Web page" forState:UIControlStateNormal];
-    _page.titleLabel.font = [UIFont systemFontOfSize:15];
-    [_page addTarget:self action:@selector(showPage) forControlEvents:UIControlEventTouchUpInside];
-    [_scroll addSubview:_page];
 }
 
 - (void)viewDidLoad {
@@ -74,7 +69,7 @@
 }
 
 - (UIStatusBarStyle)preferredStatusBarStyle {
-    return UIStatusBarStyleDefault;
+    return UIStatusBarStyleLightContent;
 }
 
 - (void)viewDidLayoutSubviews {
@@ -98,9 +93,7 @@
     y += _reload.hidden ? 0 : 48;
     CGSize steps = [_steps sizeThatFits:CGSizeMake(column, CGFLOAT_MAX)];
     _steps.frame = CGRectMake(left, y + 8, column, steps.height);
-    y += steps.height + 32;
-    _page.frame = CGRectMake(left, y, column, 40);
-    y += 40 + MAX(safe.bottom, 20);
+    y += steps.height + MAX(safe.bottom, 20);
     _scroll.contentSize = CGSizeMake(width, y);
 }
 
@@ -143,7 +136,7 @@
         status = @"Linked.";
         break;
     case WAPhaseUnsupported:
-        status = @"WhatsApp Web says this browser is not supported. Open the page below to see what it shows.";
+        status = @"WhatsApp Web says this browser is not supported.";
         reload = YES;
         break;
     case WAPhaseFailed:
@@ -176,13 +169,6 @@
         [engine reloadPage];
 }
 
-- (void)showPage {
-    WAPageController *page = [[[WAPageController alloc] init] autorelease];
-    UINavigationController *navigation = [[[UINavigationController alloc] initWithRootViewController:page] autorelease];
-    [WATheme styleNavigationBar:navigation.navigationBar];
-    [self presentViewController:navigation animated:YES completion:nil];
-}
-
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     [_scroll release];
@@ -193,7 +179,6 @@
     [_status release];
     [_steps release];
     [_reload release];
-    [_page release];
     [_startFailure release];
     [super dealloc];
 }

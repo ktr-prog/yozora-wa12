@@ -8,13 +8,33 @@
 #import "WALinkController.h"
 #import "WAChatsController.h"
 #import "WAChatController.h"
-#import "../app/YZSystemNotifier.h"
+#import "WAStore.h"
 #include "yozora_core.h"
 #include "webgl/yozora_gl.h"
 
 // the launch that sets this and does not clear it died while javascriptcore mapped its jit: the next one starts without
 static NSString *const WAJitStartingKey = @"WAJitStarting";
 static NSString *const WAJitOffKey = @"WAJitOff";
+
+// local notifications of ios 8 to 12: the app asks once, after the first login, and posts while it is hidden
+static void WAAskNotifications(void) {
+    UIApplication *application = [UIApplication sharedApplication];
+    UIUserNotificationType types = UIUserNotificationTypeAlert | UIUserNotificationTypeBadge | UIUserNotificationTypeSound;
+    [application registerUserNotificationSettings:[UIUserNotificationSettings settingsForTypes:types categories:nil]];
+}
+
+static void WANotify(NSString *text) {
+    UILocalNotification *note = [[[UILocalNotification alloc] init] autorelease];
+    note.alertBody = text;
+    note.soundName = UILocalNotificationDefaultSoundName;
+    [[UIApplication sharedApplication] presentLocalNotificationNow:note];
+}
+
+static void WASetBadge(NSInteger count) {
+    UIApplication *application = [UIApplication sharedApplication];
+    if ([[application currentUserNotificationSettings] types] & UIUserNotificationTypeBadge)
+        application.applicationIconBadgeNumber = MAX(0, count);
+}
 
 @interface WAAppDelegate : UIResponder <UIApplicationDelegate> {
     UIWindow *_window;
@@ -32,11 +52,17 @@ static NSString *const WAJitOffKey = @"WAJitOff";
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
     (void)application;
     (void)options;
+    [WATheme applyAppearance];
     self.window = [[[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]] autorelease];
     self.window.backgroundColor = [WATheme background];
     self.window.tintColor = [WATheme accent];
     _link = [[WALinkController alloc] init];
-    self.window.rootViewController = _link;
+    // linked the last time: the saved chats at once, the page catches up behind them. the code only for a new login
+    if ([WAStore sharedStore].linked) {
+        _everReady = YES;
+        [self showChats];
+    } else
+        self.window.rootViewController = _link;
     [self.window makeKeyAndVisible];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(engineChanged:) name:WAEngineDidChangeNotification object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(newMessages:) name:WAEngineNewMessagesNotification object:nil];
@@ -60,16 +86,17 @@ static NSString *const WAJitOffKey = @"WAJitOff";
     WAEngine *engine = [WAEngine sharedEngine];
     NSString *what = [[note userInfo] objectForKey:@"what"];
     if ([what isEqualToString:WAChangeChats])
-        [YZSystemNotifier setBadge:engine.totalUnread];
+        WASetBadge(engine.totalUnread);
     if (![what isEqualToString:WAChangePhase])
         return;
     if (engine.phase == WAPhaseReady) {
-        if (!_everReady) {
-            _everReady = YES;
-            [YZSystemNotifier askPermission];
+        if (!_everReady || ![[NSUserDefaults standardUserDefaults] boolForKey:@"WAAskedNotifications"]) {
+            [[NSUserDefaults standardUserDefaults] setBool:YES forKey:@"WAAskedNotifications"];
+            WAAskNotifications();
         }
+        _everReady = YES;
         [self showChats];
-    } else if (engine.phase == WAPhaseQR || !_everReady) {
+    } else if (engine.phase == WAPhaseQR && ![WAStore sharedStore].linked) {
         // a log out, or a phone that removed this device, brings the code back
         [self showLink];
     }
@@ -98,6 +125,10 @@ static NSString *const WAJitOffKey = @"WAJitOff";
 }
 
 - (void)swapTo:(UIViewController *)controller {
+    if (!self.window.rootViewController) {
+        self.window.rootViewController = controller;
+        return;
+    }
     UIView *snapshot = [self.window snapshotViewAfterScreenUpdates:NO];
     self.window.rootViewController = controller;
     if (!snapshot)
@@ -116,7 +147,7 @@ static NSString *const WAJitOffKey = @"WAJitOff";
     NSString *preview = [info objectForKey:@"preview"];
     NSString *text = [preview length] ? [NSString stringWithFormat:@"%@: %@", name, preview] : name;
     if ([[UIApplication sharedApplication] applicationState] != UIApplicationStateActive) {
-        [YZSystemNotifier post:text];
+        WANotify(text);
         return;
     }
     [self showBanner:text];

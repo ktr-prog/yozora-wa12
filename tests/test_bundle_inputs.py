@@ -17,12 +17,14 @@ def main():
     failures = []
     for name, ipa in config["ipa"].items():
         listed = {entry["from"] for entry in ipa.get("file", [])}
-        for folder in ("app/icons", "app/icons/ui", "app/launch", "app/textures"):
+        # the whatsapp app carries none of the browser's pictures, only the files it lists
+        folders = () if name.startswith("wa-") else ("app/icons", "app/icons/ui", "app/launch", "app/textures")
+        for folder in folders:
             for path in sorted((ROOT / folder).iterdir()):
                 relative = path.relative_to(ROOT).as_posix()
                 if path.is_file() and relative not in SKIPPED and relative not in listed:
                     failures.append(f"{name}: {relative} is not listed")
-        for entry in ipa.get("file", []):
+        for entry in ipa.get("file", []) + ipa.get("tree", []):
             if not (ROOT / entry["from"]).exists() and not entry["from"].startswith("build/"):
                 failures.append(f"{name}: {entry['from']} does not exist")
     if failures:

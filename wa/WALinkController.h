@@ -10,7 +10,6 @@
     UILabel *_status;
     UILabel *_steps;
     UIButton *_reload;
-    UIButton *_page;
     NSString *_startFailure;
 }
 /* the engine itself did not start: the reason stays on the screen */
