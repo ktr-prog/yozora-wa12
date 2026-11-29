@@ -205,7 +205,7 @@ static NSInteger YZDesignCurrent = -1;
 
 + (yozora_search_engine)searchEngine {
     NSInteger value = [self integerForKey:AKSearchEngineKey defaultValue:YOZORA_SEARCH_GOOGLE];
-    return value == YOZORA_SEARCH_DUCKDUCKGO || value == YOZORA_SEARCH_YANDEX ? (yozora_search_engine)value : YOZORA_SEARCH_GOOGLE;
+    return value == YOZORA_SEARCH_DUCKDUCKGO || value == YOZORA_SEARCH_YANDEX || value == YOZORA_SEARCH_DUCKDUCKGO_LITE ? (yozora_search_engine)value : YOZORA_SEARCH_GOOGLE;
 }
 + (void)setSearchEngine:(yozora_search_engine)core { [self storeInteger:core forKey:AKSearchEngineKey]; }
 

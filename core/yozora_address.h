@@ -10,7 +10,9 @@ extern "C" {
 typedef enum {
     YOZORA_SEARCH_GOOGLE,
     YOZORA_SEARCH_DUCKDUCKGO,
-    YOZORA_SEARCH_YANDEX
+    YOZORA_SEARCH_YANDEX,
+    /* appended last: the stored value of an engine is its number */
+    YOZORA_SEARCH_DUCKDUCKGO_LITE
 } yozora_search_engine;
 
 typedef enum {

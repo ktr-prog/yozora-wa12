@@ -145,6 +145,11 @@ int main(void) {
     assert(!strcmp(out, "https://www.google.com/search?q=hello+world"));
     assert(yozora_address_resolve("a&b", (yozora_search_engine)99, out, sizeof out) == YOZORA_ADDRESS_SEARCH);
     assert(!strcmp(out, "https://www.google.com/search?q=a%26b"));
+    assert(yozora_address_resolve("hello world", YOZORA_SEARCH_DUCKDUCKGO_LITE, out, sizeof out) == YOZORA_ADDRESS_SEARCH);
+    assert(strcmp(out, "https://lite.duckduckgo.com/lite/?q=hello+world") == 0);
+    assert(yozora_address_resolve("a&b", YOZORA_SEARCH_DUCKDUCKGO_LITE, out, sizeof out) == YOZORA_ADDRESS_SEARCH);
+    assert(strcmp(out, "https://lite.duckduckgo.com/lite/?q=a%26b") == 0);
+    assert(yozora_address_resolve("example.com", YOZORA_SEARCH_DUCKDUCKGO_LITE, out, sizeof out) == YOZORA_ADDRESS_URL);
     assert(yozora_address_resolve("привет мир", YOZORA_SEARCH_YANDEX, out, sizeof out) == YOZORA_ADDRESS_SEARCH);
     assert(!strcmp(out, "https://yandex.ru/search/?text=%D0%BF%D1%80%D0%B8%D0%B2%D0%B5%D1%82+%D0%BC%D0%B8%D1%80"));
     assert(yozora_address_resolve("a&b", YOZORA_SEARCH_DUCKDUCKGO, out, sizeof out) == YOZORA_ADDRESS_SEARCH);

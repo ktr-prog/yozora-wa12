@@ -8,12 +8,15 @@
 #define GOOGLE_PREFIX "https://www.google.com/search?q="
 /* the page without scripts: it loads fast on slow devices */
 #define DUCKDUCKGO_PREFIX "https://duckduckgo.com/?q="
+/* the lite page is plain html without scripts or images, it loads on a 3g phone in a fraction of the time */
+#define DUCKDUCKGO_LITE_PREFIX "https://lite.duckduckgo.com/lite/?q="
 #define YANDEX_PREFIX "https://yandex.ru/search/?text="
 
 static const char *search_prefix(yozora_search_engine core) {
     switch (core) {
     case YOZORA_SEARCH_DUCKDUCKGO: return DUCKDUCKGO_PREFIX;
     case YOZORA_SEARCH_YANDEX: return YANDEX_PREFIX;
+    case YOZORA_SEARCH_DUCKDUCKGO_LITE: return DUCKDUCKGO_LITE_PREFIX;
     default: return GOOGLE_PREFIX;
     }
 }

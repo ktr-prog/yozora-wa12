@@ -1253,12 +1253,12 @@ static UIImage *YZThemeMark(YZThemeKind kind, UIColor *accent, CGFloat side) {
 
 // the address each engine answers at, under its name
 static NSArray *YZEngineAddresses(void) {
-    return [NSArray arrayWithObjects:@"https://www.google.com", @"https://duckduckgo.com", @"https://yandex.ru", nil];
+    return [NSArray arrayWithObjects:@"https://www.google.com", @"https://duckduckgo.com", @"https://yandex.ru", @"https://lite.duckduckgo.com", nil];
 }
 
 // the color of each brand, which tints the chosen engine's plate
 static NSArray *YZEngineTints(void) {
-    return [NSArray arrayWithObjects:YZHex(0x4285f4), YZHex(0xde5833), YZHex(0xfc3f1d), nil];
+    return [NSArray arrayWithObjects:YZHex(0x4285f4), YZHex(0xde5833), YZHex(0xfc3f1d), YZHex(0xde5833), nil];
 }
 
 @implementation YZSettingsController
@@ -1596,11 +1596,11 @@ static NSArray *YZEngineTints(void) {
 }
 
 // the engines in the order of yozora_search_engine: the name of each and the file of its mark
-static NSArray *YZEngineNames(void) { return [NSArray arrayWithObjects:@"Google", @"DuckDuckGo", YZT(@"Яндекс"), nil]; }
+static NSArray *YZEngineNames(void) { return [NSArray arrayWithObjects:@"Google", @"DuckDuckGo", YZT(@"Яндекс"), @"DuckDuckGo Lite", nil]; }
 // a mark missing from the bundle is an NSNull, arrayWithObjects: would stop at a nil and shorten the list
 static NSArray *YZEngineLogos(void) {
     NSMutableArray *marks = [NSMutableArray array];
-    for (NSString *name in [NSArray arrayWithObjects:@"google", @"duckduckgo", @"yandex", nil]) {
+    for (NSString *name in [NSArray arrayWithObjects:@"google", @"duckduckgo", @"yandex", @"duckduckgo", nil]) {
         UIImage *mark = [YZTheme logoNamed:name];
         [marks addObject:mark ? (id)mark : (id)[NSNull null]];
     }
