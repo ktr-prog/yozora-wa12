@@ -31,9 +31,14 @@ static id WARead(NSString *path) {
     self = [super init];
     if (!self)
         return nil;
-    NSArray *roots = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES);
-    _root = [[[roots objectAtIndex:0] stringByAppendingPathComponent:@"WhatsApp"] retain];
+    // Documents/Chats, in the Files app with the profile and the downloads. the store of an older version moves there once
+    NSArray *roots = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
+    _root = [[[roots objectAtIndex:0] stringByAppendingPathComponent:@"Chats"] retain];
     NSFileManager *files = [NSFileManager defaultManager];
+    NSString *support = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES) objectAtIndex:0];
+    NSString *old = [support stringByAppendingPathComponent:@"WhatsApp"];
+    if ([files fileExistsAtPath:old] && ![files fileExistsAtPath:_root])
+        [files moveItemAtPath:old toPath:_root error:NULL];
     NSDictionary *owner = [NSDictionary dictionaryWithObject:[NSNumber numberWithUnsignedLong:0700] forKey:NSFilePosixPermissions];
     for (NSString *part in [NSArray arrayWithObjects:@"chats", @"pictures", @"avatars", nil])
         [files createDirectoryAtPath:[_root stringByAppendingPathComponent:part] withIntermediateDirectories:YES attributes:owner error:NULL];

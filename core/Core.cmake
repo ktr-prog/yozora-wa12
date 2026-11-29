@@ -132,87 +132,20 @@ function(yozora_add_core)
     endif ()
     if (APPLE)
         target_link_options(yozora-render PRIVATE "LINKER:-dead_strip")
+        # the app target cmake computes the link line of (scripts/export_link_line.py reads it for meow): the sources of the
+        # whatsapp app, which meow compiles itself, the build of the libraries never compiles this target
         add_executable(Yozora
-            "${yozora_root}/app/app_main.m"
-            "${yozora_root}/app/YZBrowserController.m"
-            "${yozora_root}/app/YZPageView.m"
-            "${yozora_root}/app/YZSceneView.m"
-            "${yozora_root}/app/YZTheme.m"
-            "${yozora_root}/app/YZMotion.m"
-            "${yozora_root}/app/YZSystemSheet.m"
-            "${yozora_root}/app/YZControls.m"
-            "${yozora_root}/app/YZFavicons.m"
-            "${yozora_root}/app/YZStore.m"
-            "${yozora_root}/app/YZTab.m"
-            "${yozora_root}/app/YZHomeView.m"
-            "${yozora_root}/app/YZErrorPage.m"
-            "${yozora_root}/app/YZTabsView.m"
-            "${yozora_root}/app/YZTabPager.m"
-            "${yozora_root}/app/YZTabStack.m"
-            "${yozora_root}/app/YZMenuView.m"
-            "${yozora_root}/app/YZListController.m"
-            "${yozora_root}/app/YZDownloadsController.m"
-            "${yozora_root}/app/YZSettings.m"
-            "${yozora_root}/app/YZSettingsController.m"
-            "${yozora_root}/app/YZStrings.m"
-            "${yozora_root}/app/YZLocation.m"
-            "${yozora_root}/app/YZVideoController.m"
-            "${yozora_root}/app/YZAccentEditor.m"
-            "${yozora_root}/app/YZTintPicker.m"
-            "${yozora_root}/app/YZMascotPreview.m"
-            "${yozora_root}/app/YZWaveSeekBar.m"
-            "${yozora_root}/app/YZPlayerViews.m"
-            "${yozora_root}/app/YZStreamProxy.m"
-            "${yozora_root}/app/YZUpdate.m"
-            "${yozora_root}/app/YZUpdateUI.m"
-            "${yozora_root}/app/YZMediaPlayer.m"
-            "${yozora_root}/app/YZFindBar.m"
-            "${yozora_root}/app/YZSheets.m"
-            "${yozora_root}/app/YZDialog.m"
-            "${yozora_root}/app/YZErrorPopup.m"
-            "${yozora_root}/app/YZShape.m"
-            "${yozora_root}/app/YZLog.m"
-            "${yozora_root}/app/YZCrash.m"
-            "${yozora_root}/app/YZLogController.m"
-            "${yozora_root}/app/YZSystemNotifier.m"
-            "${yozora_root}/app/YZSitesController.m"
-            "${yozora_root}/app/YZCertificates.m"
-            "${yozora_root}/app/YZCertificatesController.m"
-            "${yozora_root}/app/YZAdblockController.m"
-            "${yozora_root}/app/YZDebugOverlay.m"
-            "${yozora_root}/app/YZTranslation.m"
-            "${yozora_root}/app/YZTranslateBar.m"
-            "${yozora_root}/app/YZTranslateSheet.m"
-            "${yozora_root}/app/YZColorPicker.m"
-            "${yozora_root}/app/YZSplashController.m"
-            "${yozora_root}/app/YZTabStrip.m"
-            "${yozora_root}/app/YZPasswords.m"
-            "${yozora_root}/app/YZPasswordsController.m"
-            "${yozora_root}/core/yozora_password.c")
+            "${yozora_root}/wa/WAMain.m"
+            "${yozora_root}/wa/WAEngine.m"
+            "${yozora_root}/wa/WAStore.m"
+            "${yozora_root}/wa/WATheme.m"
+            "${yozora_root}/wa/WALinkController.m"
+            "${yozora_root}/wa/WAChatsController.m"
+            "${yozora_root}/wa/WAChatController.m"
+            "${yozora_root}/core/yozora_divdc3.c")
         target_compile_options(Yozora PRIVATE -fno-objc-arc -Wall -Wextra -Werror)
         target_link_libraries(Yozora PRIVATE YozoraCore "-framework UIKit" "-framework QuartzCore" "-framework AVFoundation" "-framework CoreMedia" "-framework CoreGraphics" "-framework Foundation" "-framework CoreLocation" "-framework Security" "-lobjc")
         target_link_options(Yozora PRIVATE "LINKER:-dead_strip")
-        add_executable(yozora-ui-tests
-            "${yozora_root}/tests/test_tabs_view.m"
-            "${yozora_root}/app/YZHomeView.m"
-            "${yozora_root}/app/YZErrorPage.m"
-            "${yozora_root}/app/YZStore.m"
-            "${yozora_root}/app/YZTabsView.m"
-            "${yozora_root}/app/YZTabPager.m"
-            "${yozora_root}/app/YZTabStack.m"
-            "${yozora_root}/app/YZTab.m"
-            "${yozora_root}/app/YZTheme.m"
-            "${yozora_root}/app/YZMotion.m"
-            "${yozora_root}/app/YZSystemSheet.m"
-            "${yozora_root}/app/YZControls.m"
-            "${yozora_root}/app/YZFavicons.m"
-            "${yozora_root}/app/YZSettings.m"
-            "${yozora_root}/app/YZStrings.m")
-        target_include_directories(yozora-ui-tests PRIVATE "${yozora_root}/app")
-        target_compile_options(yozora-ui-tests PRIVATE -fno-objc-arc -Wall -Wextra -Werror -UNDEBUG)
-        target_link_libraries(yozora-ui-tests PRIVATE YozoraCore "-framework UIKit" "-framework QuartzCore"
-            "-framework Foundation" "-framework CoreGraphics" "-framework AVFoundation" "-framework CoreMedia" "-lobjc")
-        target_link_options(yozora-ui-tests PRIVATE "LINKER:-dead_strip")
     else ()
         target_link_options(yozora-render PRIVATE "LINKER:--gc-sections")
     endif ()

@@ -55,7 +55,7 @@ var WA = (function () {
                 out += '\n';
                 return;
             }
-            if (tag === 'SCRIPT' || tag === 'STYLE')
+            if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'svg' || tag === 'SVG')
                 return;
             for (var c = n.firstChild; c; c = c.nextSibling)
                 walk(c);
@@ -67,15 +67,32 @@ var WA = (function () {
     }
 
     // the leaves of a row that hold text, in document order
+    // the titles of the svg icons (ic-more-vert, msg-dblcheck) are names of pictures, not text
     function leaves(root) {
         var out = [];
+        if (!root)
+            return out;
         var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
         for (var n = walker.nextNode(); n; n = walker.nextNode()) {
-            var value = n.nodeValue.replace(/‎|‏/g, '').trim();
+            var parent = n.parentNode;
+            if (parent && parent.closest && parent.closest('svg'))
+                continue;
+            var value = n.nodeValue.replace(/\u200e|\u200f/g, '').trim();
             if (value)
-                out.push({ node: n.parentNode, text: value });
+                out.push({ node: parent, text: value });
         }
         return out;
+    }
+
+    // the names of the icons of a node: data-icon of the older markup, the title of the svg of the newer one
+    function icons(node) {
+        var names = qa('[data-icon]', node).map(function (e) { return e.getAttribute('data-icon') || ''; });
+        qa('svg title', node).forEach(function (t) { names.push(t.textContent || ''); });
+        return names;
+    }
+
+    function hasIcon(node, pattern) {
+        return icons(node).some(function (name) { return pattern.test(name); });
     }
 
     // "[10:21, 1/2/2026] Anna: " is what whatsapp writes before the text of a message when it is copied
@@ -193,8 +210,8 @@ var WA = (function () {
             preview: preview.replace(/\s+/g, ' '),
             time: time,
             unread: unread,
-            muted: !!q('[data-icon*="muted"]', row),
-            pinned: !!q('[data-icon*="pinned"]', row),
+            muted: hasIcon(row, /muted/),
+            pinned: hasIcon(row, /pinned/),
             avatar: avatar,
             top: row.getBoundingClientRect().top,
             at: Math.max(0, (pane.scrollTop || 0) + row.getBoundingClientRect().top - paneTop - 10)
@@ -272,35 +289,46 @@ var WA = (function () {
         if (!header)
             return '';
         var name = headerName();
-        var parts = leaves(header).map(function (l) { return l.text; }).filter(function (t) { return t !== name; });
+        var parts = leaves(header).map(function (l) { return l.text; }).filter(function (t) {
+            return t !== name && !/^(ic|wds-ic)-[a-z-]+$/.test(t) && t.length < 120;
+        });
         return parts.length ? parts[parts.length - 1] : '';
     }
 
     function kindOf(node, body) {
-        if (q('[data-icon="recalled"]', node) || q('[data-icon*="revoked"]', node))
+        if (hasIcon(node, /recalled|revoked/))
             return 'deleted';
-        if (q('[data-icon*="audio"], [data-icon*="ptt"], audio', node))
+        if (q('audio', node) || hasIcon(node, /audio|ptt|voice/))
             return 'voice';
-        if (q('[data-icon*="document"], [data-icon*="doc-"], [title^="Download"]', node))
+        if (q('[title^="Download"]', node) || hasIcon(node, /document|doc-/))
             return 'document';
-        if (q('[data-icon*="media-play"], [data-icon*="video"], video', node))
+        if (q('video', node) || hasIcon(node, /media-play|video/))
             return 'video';
         var images = qa('img', node).filter(function (img) {
             return /^(blob:|data:)/.test(img.src) && !img.classList.contains('emoji') && img.naturalWidth > 40;
         });
         if (images.length)
             return 'image';
-        if (q('[data-icon*="location"]', node))
+        if (hasIcon(node, /location/))
             return 'location';
         return body ? 'text' : 'other';
     }
 
     function statusOf(node) {
+        var name = '';
+        var label = '';
         var icon = q('[data-icon^="msg-"]', node);
-        if (!icon)
-            return '';
-        var name = icon.getAttribute('data-icon');
-        var label = (icon.getAttribute('aria-label') || (icon.parentNode && icon.parentNode.getAttribute && icon.parentNode.getAttribute('aria-label')) || '');
+        if (icon) {
+            name = icon.getAttribute('data-icon');
+            label = icon.getAttribute('aria-label') || (icon.parentNode && icon.parentNode.getAttribute && icon.parentNode.getAttribute('aria-label')) || '';
+        } else {
+            var title = qa('svg title', node).filter(function (t) { return /^msg-/.test(t.textContent || ''); })[0];
+            if (!title)
+                return '';
+            name = title.textContent;
+            var holder = title.closest('[aria-label]');
+            label = holder ? holder.getAttribute('aria-label') || '' : '';
+        }
         if (/read/i.test(label) || /ack/.test(name))
             return 'read';
         if (/dblcheck/.test(name))
@@ -335,8 +363,49 @@ var WA = (function () {
         return text(quote).slice(0, 200);
     }
 
+    // a steady id for a message without data-id: its copy line and its text
+    function syntheticId(node, mine) {
+        var meta = q('[data-pre-plain-text]', node);
+        var key = (meta ? meta.getAttribute('data-pre-plain-text') : '') + '|' + text(node).slice(0, 80);
+        var hash = 0;
+        for (var i = 0; i < key.length; ++i)
+            hash = (hash * 31 + key.charCodeAt(i)) | 0;
+        return (mine ? 'true_' : 'false_') + 'x' + (hash >>> 0).toString(36);
+    }
+
+    function isMine(node) {
+        var id = node.getAttribute('data-id') || '';
+        if (/^true_/.test(id))
+            return true;
+        if (/^false_/.test(id))
+            return false;
+        return !!(node.closest('.message-out') || q('.message-out', node) || /message-out/.test(String(node.className || '')));
+    }
+
+    // the boxes of the messages of the open chat, newest last: data-id of each message first, then the classes
+    // message-in and message-out, then the copy lines (data-pre-plain-text), each climbed up to its row
+    function messageNodes(m) {
+        var nodes = qa('[data-id]', m).filter(function (n) { return /^(true|false)_/.test(n.getAttribute('data-id') || ''); });
+        nodes = nodes.filter(function (n) { return !nodes.some(function (o) { return o !== n && o.contains(n); }); });
+        if (nodes.length)
+            return nodes;
+        nodes = qa('.message-in, .message-out', m);
+        if (nodes.length)
+            return nodes;
+        var found = [];
+        qa('[data-pre-plain-text]', m).forEach(function (meta) {
+            var row = meta.closest('[role="row"]') || (meta.parentNode && meta.parentNode.parentNode) || meta;
+            if (found.indexOf(row) < 0)
+                found.push(row);
+        });
+        return found;
+    }
+
     function message(node) {
+        var mine = isMine(node);
         var id = node.getAttribute('data-id');
+        if (!id || !/^(true|false)_/.test(id))
+            id = syntheticId(node, mine);
         var meta = q('[data-pre-plain-text]', node);
         var info = parseMeta(meta ? meta.getAttribute('data-pre-plain-text') : '');
         var body = bodyOf(node);
@@ -358,7 +427,7 @@ var WA = (function () {
         return {
             type: 'message',
             id: id,
-            mine: id.indexOf('true_') === 0,
+            mine: mine,
             text: body,
             caption: caption,
             kind: kind,
@@ -366,7 +435,7 @@ var WA = (function () {
             date: info.date,
             sender: info.sender,
             quote: quoteOf(node),
-            status: id.indexOf('true_') === 0 ? statusOf(node) : ''
+            status: mine ? statusOf(node) : ''
         };
     }
 
@@ -376,24 +445,30 @@ var WA = (function () {
             return null;
         var items = [];
         var seen = {};
+        var nodes = messageNodes(m);
         var rows = qa('[role="row"]', m);
-        if (!rows.length)
-            rows = qa('[data-id]', m);
-        rows.forEach(function (row) {
-            var node = row.hasAttribute('data-id') ? row : q('[data-id]', row);
-            if (node) {
-                var id = node.getAttribute('data-id') || '';
-                if (!/^(true|false)_/.test(id) || seen[id])
-                    return;
-                seen[id] = true;
-                items.push(message(node));
+        var add = function (node) {
+            var item = message(node);
+            if (seen[item.id])
                 return;
-            }
-            // a day between the messages, or a line of the system (a person joined, the codes changed)
-            var line = text(row);
-            if (line && line.length < 200)
-                items.push({ type: 'note', id: 'note:' + items.length + ':' + line, text: line });
-        });
+            seen[item.id] = true;
+            items.push(item);
+        };
+        var related = function (row, node) { return row.contains(node) || node.contains(row); };
+        if (rows.length && nodes.length && rows.some(function (r) { return nodes.some(function (n) { return related(r, n); }); })) {
+            // rows in order; a row without a message is a day or a line of the system (a person joined, the codes changed)
+            rows.forEach(function (row) {
+                var inside = nodes.filter(function (n) { return related(row, n); });
+                if (inside.length) {
+                    inside.forEach(add);
+                    return;
+                }
+                var line = text(row);
+                if (line && line.length < 200)
+                    items.push({ type: 'note', id: 'note:' + items.length + ':' + line, text: line });
+            });
+        } else
+            nodes.forEach(add);
         if (items.length > limit)
             items = items.slice(items.length - limit);
         return { name: openName(), status: headerStatus(), items: items };
@@ -607,9 +682,11 @@ var WA = (function () {
         // the picture of a message, made smaller, as a jpeg data address. null while it is still loading
         image: function (id, size) {
             var node = null;
-            var all = qa('[data-id]');
+            var m = main();
+            var all = m ? messageNodes(m) : [];
             for (var i = 0; i < all.length; ++i) {
-                if (all[i].getAttribute('data-id') === id) {
+                var known = all[i].getAttribute('data-id');
+                if (known === id || (!known && syntheticId(all[i], isMine(all[i])) === id)) {
                     node = all[i];
                     break;
                 }

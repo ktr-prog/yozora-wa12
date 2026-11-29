@@ -1,16 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-    <key>CFBundleDisplayName</key><string>Yozora WA</string>
-    <key>CFBundleExecutable</key><string>YozoraWA</string>
+    <key>CFBundleDisplayName</key><string>YozorWA</string>
+    <key>CFBundleExecutable</key><string>YozorWA</string>
     <key>CFBundleIdentifier</key><string>com.sqmrak.yozora.whatsapp</string>
-    <key>CFBundleName</key><string>YozoraWA</string>
+    <key>CFBundleName</key><string>YozorWA</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
-    <key>YozoraWebKitVersion</key><string>2.54.3</string>
     <!-- the fork is made for ios 12 phones: arm64 only, the native screens use the calls of ios 8 to 12 -->
     <key>MinimumOSVersion</key><string>12.0</string>
     <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
@@ -51,4 +50,7 @@
     <!-- dark only: the status bar is light from the launch on -->
     <key>UIStatusBarStyle</key><string>UIStatusBarStyleLightContent</string>
     <key>CADisableMinimumFrameDurationOnPhone</key><true/>
+    <!-- the folder of the app in the Files app and in the file sharing of itunes: Profile, Chats, Downloads -->
+    <key>UIFileSharingEnabled</key><true/>
+    <key>LSSupportsOpeningDocumentsInPlace</key><true/>
 </dict></plist>

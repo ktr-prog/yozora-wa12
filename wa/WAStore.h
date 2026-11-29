@@ -1,8 +1,8 @@
 #import <UIKit/UIKit.h>
 
 /* what the app shows without the page: whether this phone is linked, the chat list, the messages of each chat that was
-   opened, the pictures of messages and of chats. Library/Application Support/WhatsApp, kept by the system like the
-   documents of the app, written on a queue of its own. main thread only */
+   opened, the pictures of messages and of chats. Documents/Chats, shown in the Files app, written on a queue of its
+   own. main thread only */
 @interface WAStore : NSObject {
     NSString *_root;
     dispatch_queue_t _queue;

@@ -96,7 +96,10 @@ static void WASetBadge(NSInteger count) {
         }
         _everReady = YES;
         [self showChats];
-    } else if (engine.phase == WAPhaseQR && ![WAStore sharedStore].linked) {
+    } else if (engine.phase == WAPhaseSyncing || [WAStore sharedStore].linked) {
+        // linked: the chats, whatever the page is doing. the saved ones until it catches up
+        [self showChats];
+    } else if (engine.phase == WAPhaseQR) {
         // a log out, or a phone that removed this device, brings the code back
         [self showLink];
     }

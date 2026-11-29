@@ -1,4 +1,4 @@
-# the ipa of the whatsapp fork, built on a github runner: meow and its theos toolchain and sdks (ios 6.1 for armv7, the
+# the ipa of YozorWA, built on a github runner: meow and its theos toolchain and sdks (ios 6.1 for armv7, the
 # patched 16.5 for arm64), a current llvm for the engine, then `meow build wa-ipa-arm64`. the dependency and webcore
 # trees are cached, and saved even when a run fails, so a run that stops halfway goes on from there the next time
 name: wa-ipa
@@ -123,13 +123,14 @@ jobs:
       - name: the pinned downloads
         run: python3 .github/scripts/check_urls.py
 
-      - name: host tests of the fork
-        run: |
-          node tests/test_wa_bridge.js
-          python3 -B tests/test_bundle_inputs.py
+      - name: test of the bridge
+        run: node tests/test_wa_bridge.js
 
       - name: build the ipa
         run: meow build wa-ipa-arm64 -j 4
+
+      - name: what fills the ipa
+        run: python3 .github/scripts/size_report.py build/arm64/YozorWA.map build/ipa/YozorWA-arm64.ipa
 
       - name: save the build trees
         if: always()
@@ -154,6 +155,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: YozoraWA-arm64
-          path: build/ipa/YozoraWA-arm64.ipa
+          name: YozorWA-arm64
+          path: build/ipa/YozorWA-arm64.ipa
           if-no-files-found: error

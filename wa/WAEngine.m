@@ -178,19 +178,28 @@ static NSString *WADirectory(NSSearchPathDirectory root, NSString *name) {
     }
     // a log out that the page could not finish asked for an empty profile at this launch, before the core opens it
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSString *documents = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) objectAtIndex:0];
+    NSString *profilePath = [documents stringByAppendingPathComponent:@"Profile"];
+    NSFileManager *files = [NSFileManager defaultManager];
+    // the profile lived in Library before the app showed its folder in the Files app: moved once, the login stays
+    NSString *library = [NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES) objectAtIndex:0];
+    NSString *oldProfile = [library stringByAppendingPathComponent:@"WhatsApp"];
+    if ([files fileExistsAtPath:oldProfile] && ![files fileExistsAtPath:profilePath])
+        [files moveItemAtPath:oldProfile toPath:profilePath error:NULL];
     if ([defaults boolForKey:@"WAWipeProfile"]) {
-        NSArray *roots = NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES);
-        if ([roots count])
-            [[NSFileManager defaultManager] removeItemAtPath:[[roots objectAtIndex:0] stringByAppendingPathComponent:@"WhatsApp"] error:NULL];
+        [files removeItemAtPath:profilePath error:NULL];
         [defaults removeObjectForKey:@"WAWipeProfile"];
         [defaults synchronize];
     }
     char failure[256] = {0};
-    NSString *documents = WADirectory(NSDocumentDirectory, @"Downloads");
-    if (documents)
-        yozora_downloads_set_directory([documents fileSystemRepresentation]);
+    NSString *downloads = WADirectory(NSDocumentDirectory, @"Downloads");
+    if (downloads)
+        yozora_downloads_set_directory([downloads fileSystemRepresentation]);
     // the keys of the linked device live in indexeddb and local storage: without this directory every launch is a new login
-    NSString *profile = WADirectory(NSLibraryDirectory, @"WhatsApp");
+    NSString *profile = WADirectory(NSDocumentDirectory, @"Profile");
+    // the keys of the linked device: in the Files app with the rest, never in a backup of the phone
+    if (profile)
+        [[NSURL fileURLWithPath:profile] setResourceValue:[NSNumber numberWithBool:YES] forKey:NSURLIsExcludedFromBackupKey error:NULL];
     if (!profile || !yozora_set_site_data([profile fileSystemRepresentation], failure, sizeof failure))
         NSLog(@"whatsapp: site data in memory only: %s", failure);
     NSString *cache = WADirectory(NSCachesDirectory, @"WhatsAppHTTP");
@@ -392,8 +401,11 @@ static NSString *WADirectory(NSSearchPathDirectory root, NSString *name) {
         }
         if (!store.linked)
             [self setPhase:WAPhaseQR];
-    } else if ([phase isEqualToString:@"syncing"])
+    } else if ([phase isEqualToString:@"syncing"]) {
+        // the code was scanned: linked from here on, the chat screens come up while the page syncs
+        [WAStore sharedStore].linked = YES;
         [self setPhase:WAPhaseSyncing];
+    }
     else if ([phase isEqualToString:@"unsupported"])
         [self setPhase:WAPhaseUnsupported];
     else if ([phase isEqualToString:@"loading"]) {
