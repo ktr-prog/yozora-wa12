@@ -88,6 +88,9 @@
     BOOL _pageReservesBar;
     BOOL _barLeaving;
     CFTimeInterval _barLeaveDeadline;
+    // the picture of a tab that was just opened, over the page until its first frame
+    UIView *_switchCover;
+    CFTimeInterval _switchCoverDeadline;
     yozora_core *_scrollCore;
     int _lastScrollY;
     int _scrollTravel;

@@ -165,7 +165,7 @@ static UIImage *YZThumbnailFromView(UIView *view) {
 - (void)updateTranslationAnimated:(BOOL)animated;
 - (void)presentTranslateSheet;
 - (void)setTranslateBarShown:(BOOL)shown animated:(BOOL)animated;
-- (void)switchToTab:(NSUInteger)index;
+- (void)switchToTab:(NSUInteger)index fromTray:(BOOL)fromTray;
 - (void)addBlankTab;
 - (void)closeTabAtIndex:(NSUInteger)index;
 - (BOOL)beginSignInFromURL:(NSURL *)link;
@@ -700,18 +700,96 @@ static UIImage *YZThumbnailFromView(UIView *view) {
     _lastLoadState = 0;
 }
 
-- (void)switchToTab:(NSUInteger)index {
+// the picture of the tab that opens stands over the page view until the core draws its first frame. a new core has nothing to show for a few
+// frames, and the old page leaves with the core, so without it the screen went blank between the picture the tray showed and the live page
+- (UIView *)coverForTab:(YZTab *)tab {
+    UIImage *preview = tab.thumbnail;
+    if (!preview || preview.size.width <= 0 || preview.size.height <= 0 || [tab isBlank])
+        return nil;
+    CGRect frame = _pageView.frame;
+    UIView *cover = [[[UIView alloc] initWithFrame:frame] autorelease];
+    cover.backgroundColor = [YZTheme isDark] ? [YZTheme cardColor] : [UIColor whiteColor];
+    cover.clipsToBounds = YES;
+    cover.userInteractionEnabled = NO;
+    cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    // fitted to the width from the top, as the tray draws it: the card the tray grows lands on this picture, a different fit made it jump
+    // when the tray faded out
+    CGFloat scale = frame.size.width / preview.size.width;
+    UIImageView *picture = [[[UIImageView alloc] initWithImage:preview] autorelease];
+    picture.frame = CGRectMake(0, 0, frame.size.width, ceil(preview.size.height * scale));
+    [cover addSubview:picture];
+    return cover;
+}
+
+// what the old page looked like, for the strip: its core is gone the moment the tab changes
+- (UIView *)snapshotOfPage {
+    CGRect bounds = _pageView.bounds;
+    if (bounds.size.width <= 0 || bounds.size.height <= 0 || !_hasFrame)
+        return nil;
+    UIGraphicsBeginImageContextWithOptions(bounds.size, YES, 0);
+    [_pageView.layer renderInContext:UIGraphicsGetCurrentContext()];
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    UIImageView *snapshot = [[[UIImageView alloc] initWithImage:image] autorelease];
+    snapshot.frame = _pageView.frame;
+    snapshot.userInteractionEnabled = NO;
+    return snapshot;
+}
+
+- (void)dropTabSwitchCover {
+    [_switchCover removeFromSuperview];
+    [_switchCover release];
+    _switchCover = nil;
+}
+
+// the first frame of the new core is there: the picture fades into the live page
+- (void)finishTabSwitchCover {
+    UIView *cover = _switchCover;
+    if (!cover)
+        return;
+    _switchCover = nil;
+    [YZTheme animate:^{ cover.alpha = 0; } completion:^(BOOL finished) {
+        (void)finished;
+        [cover removeFromSuperview];
+        [cover release];
+    }];
+}
+
+- (void)switchToTab:(NSUInteger)index fromTray:(BOOL)fromTray {
     if (index >= [_tabs count] || index == _current)
         return;
-    [self parkCoreKeepingTab:[_tabs objectAtIndex:index]];
+    [self dropTabSwitchCover];
+    YZTab *target = [_tabs objectAtIndex:index];
+    // the tray already shows the new page in place and fades away over it, only the strip needs the old page to leave
+    UIView *leaving = fromTray || ![target thumbnail] || [target isBlank] ? nil : [self snapshotOfPage];
+    NSInteger direction = index > _current ? 1 : -1;
+    [self parkCoreKeepingTab:target];
     _current = index;
     [self createCore];
     [self saveTabs];
     [self updateChromeForced:YES];
     [self updateTranslationAnimated:NO];
-    // the page of the chosen tab fades in over the tray that leaves
-    _pageView.alpha = 0;
-    [YZTheme animate:^{ _pageView.alpha = 1; } completion:nil];
+    // made after the chrome of the new tab is in place, so the picture stands where the live page will
+    UIView *cover = [self coverForTab:target];
+    if (!cover) {
+        // no picture to hold: the live page fades in as before
+        _pageView.alpha = 0;
+        [YZTheme animate:^{ _pageView.alpha = 1; } completion:nil];
+        return;
+    }
+    [self.view insertSubview:cover aboveSubview:_pageView];
+    _switchCover = [cover retain];
+    // a page that never draws (a load that stalls) must not keep the picture over it
+    _switchCoverDeadline = CACurrentMediaTime() + 2.5;
+    if (leaving) {
+        CGFloat shift = 36 * direction;
+        [self.view insertSubview:leaving aboveSubview:cover];
+        YZMotionAnimateEnter(cover, CGAffineTransformMakeTranslation(shift, 0), 0, YOZORA_MOTION_ENTER, 0);
+        YZMotionAnimateView(leaving, CGAffineTransformMakeTranslation(-shift, 0), 0, YOZORA_MOTION_DISMISS, 0, ^(BOOL finished) {
+            (void)finished;
+            [leaving removeFromSuperview];
+        });
+    }
 }
 
 - (void)addBlankTab {
@@ -2070,6 +2148,7 @@ static const CGFloat YZTabStripHeight = 44;
         _hasFrame = YES;
         [_debugOverlay noteScene];
         [_pageView showScene:scene];
+        [self finishTabSwitchCover];
         if (_barLeaving && [self sceneFillsPage:scene])
             [self slideBottomBarAway];
         yozora_scene_release(scene);
@@ -2077,6 +2156,8 @@ static const CGFloat YZTabStripHeight = 44;
         [_pageView syncScrollOffset];
     if (_barLeaving && CACurrentMediaTime() >= _barLeaveDeadline)
         [self slideBottomBarAway];
+    if (_switchCover && CACurrentMediaTime() >= _switchCoverDeadline)
+        [self finishTabSwitchCover];
     [_pageView showMediaPlayers:[_mediaPlayers allValues] excluding:_videoController ? _videoController.mediaID : _leavingVideoID];
     [_pageView updateSelection];
     yozora_record visit;
@@ -3095,7 +3176,7 @@ static UIColor *YZColorFromCSS(NSString *text) {
     (void)view;
     [YZTheme setView:_tabsView shown:NO scale:1];
     if (index != _current)
-        [self switchToTab:index];
+        [self switchToTab:index fromTray:YES];
 }
 
 - (CGRect)tabsViewPageFrame:(YZTabsView *)view {
@@ -3131,7 +3212,7 @@ static UIColor *YZColorFromCSS(NSString *text) {
 - (void)tabStrip:(YZTabStrip *)strip didSelectIndex:(NSUInteger)index {
     (void)strip;
     if (index != _current)
-        [self switchToTab:index];
+        [self switchToTab:index fromTray:NO];
 }
 
 - (void)tabStrip:(YZTabStrip *)strip didCloseIndex:(NSUInteger)index {
@@ -3894,6 +3975,8 @@ static UIImage *YZSuggestionMark(void) {
 
 - (void)dealloc {
     [NSObject cancelPreviousPerformRequestsWithTarget:self];
+    [_switchCover removeFromSuperview];
+    [_switchCover release];
     [_edgeColor release];
     [_edgeBottomColor release];
     [_footStrip release];
