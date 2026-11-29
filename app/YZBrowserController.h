@@ -5,6 +5,7 @@
 #import "YZHomeElementsEditor.h"
 #import "YZVoiceInput.h"
 #import "YZListController.h"
+#import "YZSavedPagesController.h"
 #import "YZMenuView.h"
 #import "YZPopupMenu.h"
 #import "YZPageView.h"
@@ -30,7 +31,7 @@
 
 @interface YZBrowserController : UIViewController <UITextFieldDelegate, UITableViewDataSource, UITableViewDelegate,
                                                    YZPageViewDelegate, YZHomeViewDelegate,
-                                                   YZTabsViewDelegate, YZMenuViewDelegate, YZListControllerDelegate,
+                                                   YZTabsViewDelegate, YZMenuViewDelegate, YZListControllerDelegate, YZSavedPagesControllerDelegate,
                                                    YZSettingsControllerDelegate, YZVideoControllerDelegate, YZDownloadsControllerDelegate, YZFindBarDelegate, YZTabStripDelegate, UIPopoverControllerDelegate, YZTranslationDelegate, YZTranslateBarDelegate, UIGestureRecognizerDelegate> {
     YZStore *_store;
     // the shown tabs and the open one, the other mode's tabs wait in _otherTabs

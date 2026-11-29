@@ -41,6 +41,9 @@
 #include "EventHandler.h"
 #include "FontManagerYozora.h"
 #include "FrameLoadRequest.h"
+#include "ResourceResponse.h"
+#include "SharedBuffer.h"
+#include "SubstituteData.h"
 #include "FrameLoader.h"
 #include "YozoraDownloads.h"
 #include "NavigationAction.h"
@@ -839,9 +842,54 @@ static void core_load(yozora_core& core, const char* input)
     start_load(core, text.data(), LoadKind::Navigate);
 }
 
+// a page that is given as text: the saved page and the reader page. the address is the page's own, so relative addresses, the history entry and
+// the title bar take it, and the text is what the load receives in place of the network
+static void core_load_html(yozora_core& core, const std::string& html, const std::string& address)
+{
+    auto acknowledge = makeScopeExit([&] { load_started(core); });
+    URL url({ }, String::fromUTF8(address.c_str()));
+    if (!url.isValid() || !url.protocolIsInHTTPFamily() || !url.user().isEmpty() || !url.password().isEmpty())
+        return fail_load(core, "Введите HTTP или HTTPS адрес без логина и пароля");
+    core.page->localMainFrame()->loader().stopAllLoaders();
+    auto text = url.string().utf8();
+    yozora_status status = yozora_navigation_begin(core.navigation, text.data(), &core.token);
+    if (status != YOZORA_OK) {
+        char message[160];
+        std::snprintf(message, sizeof(message), "Не удалось начать переход: %s", yozora_status_string(status));
+        return fail_load(core, message);
+    }
+    setYozoraHistoryLoad(*core.page, false);
+    RefPtr frame = core.page->localMainFrame();
+    core.url = text;
+    core.begun = true;
+    core.state = YOZORA_LOAD_LOADING;
+    core.page_error = YOZORA_PAGE_ERROR_OTHER;
+    core.progress = 0.05f;
+    ResourceRequest request(URL { url });
+    ResourceResponse response(URL { url }, "text/html"_s, static_cast<long long>(html.size()), "UTF-8"_s);
+    auto content = SharedBuffer::create(std::span<const uint8_t> { reinterpret_cast<const uint8_t*>(html.data()), html.size() });
+    SubstituteData substitute(WTF::move(content), URL { }, WTF::move(response), SubstituteData::SessionHistoryVisibility::Visible);
+    FrameLoadRequest load(*frame, WTF::move(request), WTF::move(substitute));
+    load.setIsRequestFromClientOrUserInput();
+    frame->loader().load(WTF::move(load));
+}
+
 static bool has_http_prefix(const char* text)
 {
     return !strncasecmp(text, "http://", 7) || !strncasecmp(text, "https://", 8);
+}
+
+extern "C" int yozora_core_load_html(yozora_core* core, const char* html, size_t length, const char* base_url)
+{
+    // a saved page holds at most what yozora_pagesave.h allows, a text over that is not a page this core made
+    if (!core || !html || !length || length > (96u << 20) || !base_url || strnlen(base_url, 4096) >= 4096 || !has_http_prefix(base_url))
+        return 0;
+    free_stuck_script();
+    mark_loading(*core);
+    std::string body(html, length);
+    std::string address(base_url);
+    YozoraCoreThread::post([core, body = std::move(body), address = std::move(address)] { core_load_html(*core, body, address); });
+    return 1;
 }
 
 // the page may be busy for seconds, so the call only checks the text and queues the load, other failures show as a failed state

@@ -48,6 +48,7 @@ see [docs/webgl.md](docs/webgl.md), [docs/webassembly.md](docs/webassembly.md), 
 - links and buttons that point to another app (`tg://`, `mailto:`, `tel:`, app store links) open that app, and on ios 10 and later an https link that an installed app claims as a universal link opens there too
 - another app can ask for a sign in on a site: `yozora-auth://` opens it in a private tab and gives the page address and the cookies back to that app, after the person agrees
 - downloads with pause, resume, a wave progress bar, and system notifications when a file is done
+- reader mode (Readability) and pages saved whole with their pictures and styles, shown again without the network, see [docs/pages.md](docs/pages.md)
 - user scripts in the Tampermonkey format (`.user.js`, `@match`, `GM_getValue`, `GM_setValue`, `GM_addStyle` and more), installed from a link or the clipboard, see [docs/userscripts.md](docs/userscripts.md)
 - translation of pages, language, theme, text size, search engines (google, duckduckgo, duckduckgo lite, yandex)
 - updates: every launch the app asks GitHub for the latest release and, when it is newer, shows a card with the sticker, the versions and the notes. settings > Update has the same with the installed and the newest version and the changelog. a phone with AppSync installs it from the app, any other is sent to the release page, see [docs/updates.md](docs/updates.md)

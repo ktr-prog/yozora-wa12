@@ -636,6 +636,11 @@ static NSString *YZAdblockRulesPath(void) {
     return changed;
 }
 
++ (NSString *)savedPagesDirectory {
+    NSArray *roots = NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES);
+    NSString *library = [roots count] ? [roots objectAtIndex:0] : [NSHomeDirectory() stringByAppendingPathComponent:@"Library"];
+    return [library stringByAppendingPathComponent:@"YozoraSavedPages"];
+}
 
 + (NSString *)userscriptsDirectory {
     NSArray *roots = NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES);

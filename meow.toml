@@ -98,7 +98,7 @@ files = [
   "app/YZMotion.m", "app/YZSystemSheet.m", "app/YZControls.m", "app/YZFavicons.m", "app/YZStore.m", "app/YZTab.m", "app/YZHomeView.m",
   "app/YZErrorPage.m", "app/YZTabsView.m", "app/YZMenuView.m", "app/YZPopupMenu.m", "app/YZAppIcon.m", "app/YZClassic.m", "app/YZListController.m", "app/YZDownloadsController.m",
   "app/YZSettings.m", "app/YZSettingsController.m", "app/YZStrings.m", "app/YZLocation.m", "app/YZVideoController.m",
-  "app/YZAccentEditor.m", "app/YZTintPicker.m", "app/YZMascotPreview.m", "app/YZBackground.m", "app/YZHomeBackgroundEditor.m", "app/YZHomeElementsEditor.m", "app/YZVoiceInput.m", "app/YZDnsPopup.m", "app/YZUserscriptsController.m", "app/YZWaveSeekBar.m", "app/YZPlayerViews.m", "app/YZStreamProxy.m", "app/YZUpdate.m", "app/YZUpdateUI.m", "app/YZMediaPlayer.m",
+  "app/YZAccentEditor.m", "app/YZTintPicker.m", "app/YZMascotPreview.m", "app/YZBackground.m", "app/YZHomeBackgroundEditor.m", "app/YZHomeElementsEditor.m", "app/YZVoiceInput.m", "app/YZDnsPopup.m", "app/YZUserscriptsController.m", "app/YZSavedPagesController.m", "app/YZWaveSeekBar.m", "app/YZPlayerViews.m", "app/YZStreamProxy.m", "app/YZUpdate.m", "app/YZUpdateUI.m", "app/YZMediaPlayer.m",
   "app/YZFindBar.m", "app/YZSheets.m", "app/YZDialog.m", "app/YZErrorPopup.m", "app/YZShape.m", "app/YZLog.m",
   "app/YZCrash.m", "app/YZLogController.m", "app/YZSystemNotifier.m", "app/YZSitesController.m", "app/YZCertificates.m", "app/YZCertificatesController.m",
   "app/YZAdblockController.m", "app/YZDebugOverlay.m", "app/YZTranslation.m", "app/YZTranslateBar.m",
@@ -137,7 +137,7 @@ files = [
   "app/YZMotion.m", "app/YZSystemSheet.m", "app/YZControls.m", "app/YZFavicons.m", "app/YZStore.m", "app/YZTab.m", "app/YZHomeView.m",
   "app/YZErrorPage.m", "app/YZTabsView.m", "app/YZMenuView.m", "app/YZPopupMenu.m", "app/YZAppIcon.m", "app/YZClassic.m", "app/YZListController.m", "app/YZDownloadsController.m",
   "app/YZSettings.m", "app/YZSettingsController.m", "app/YZStrings.m", "app/YZLocation.m", "app/YZVideoController.m",
-  "app/YZAccentEditor.m", "app/YZTintPicker.m", "app/YZMascotPreview.m", "app/YZBackground.m", "app/YZHomeBackgroundEditor.m", "app/YZHomeElementsEditor.m", "app/YZVoiceInput.m", "app/YZDnsPopup.m", "app/YZUserscriptsController.m", "app/YZWaveSeekBar.m", "app/YZPlayerViews.m", "app/YZStreamProxy.m", "app/YZUpdate.m", "app/YZUpdateUI.m", "app/YZMediaPlayer.m",
+  "app/YZAccentEditor.m", "app/YZTintPicker.m", "app/YZMascotPreview.m", "app/YZBackground.m", "app/YZHomeBackgroundEditor.m", "app/YZHomeElementsEditor.m", "app/YZVoiceInput.m", "app/YZDnsPopup.m", "app/YZUserscriptsController.m", "app/YZSavedPagesController.m", "app/YZWaveSeekBar.m", "app/YZPlayerViews.m", "app/YZStreamProxy.m", "app/YZUpdate.m", "app/YZUpdateUI.m", "app/YZMediaPlayer.m",
   "app/YZFindBar.m", "app/YZSheets.m", "app/YZDialog.m", "app/YZErrorPopup.m", "app/YZShape.m", "app/YZLog.m",
   "app/YZCrash.m", "app/YZLogController.m", "app/YZSystemNotifier.m", "app/YZSitesController.m", "app/YZCertificates.m", "app/YZCertificatesController.m",
   "app/YZAdblockController.m", "app/YZDebugOverlay.m", "app/YZTranslation.m", "app/YZTranslateBar.m",
@@ -178,7 +178,7 @@ files = [
   "app/YZMotion.m", "app/YZSystemSheet.m", "app/YZControls.m", "app/YZFavicons.m", "app/YZStore.m", "app/YZTab.m", "app/YZHomeView.m",
   "app/YZErrorPage.m", "app/YZTabsView.m", "app/YZMenuView.m", "app/YZPopupMenu.m", "app/YZAppIcon.m", "app/YZClassic.m", "app/YZListController.m", "app/YZDownloadsController.m",
   "app/YZSettings.m", "app/YZSettingsController.m", "app/YZStrings.m", "app/YZLocation.m", "app/YZVideoController.m",
-  "app/YZAccentEditor.m", "app/YZTintPicker.m", "app/YZMascotPreview.m", "app/YZBackground.m", "app/YZHomeBackgroundEditor.m", "app/YZHomeElementsEditor.m", "app/YZVoiceInput.m", "app/YZDnsPopup.m", "app/YZUserscriptsController.m", "app/YZWaveSeekBar.m", "app/YZPlayerViews.m", "app/YZStreamProxy.m", "app/YZUpdate.m", "app/YZUpdateUI.m", "app/YZMediaPlayer.m",
+  "app/YZAccentEditor.m", "app/YZTintPicker.m", "app/YZMascotPreview.m", "app/YZBackground.m", "app/YZHomeBackgroundEditor.m", "app/YZHomeElementsEditor.m", "app/YZVoiceInput.m", "app/YZDnsPopup.m", "app/YZUserscriptsController.m", "app/YZSavedPagesController.m", "app/YZWaveSeekBar.m", "app/YZPlayerViews.m", "app/YZStreamProxy.m", "app/YZUpdate.m", "app/YZUpdateUI.m", "app/YZMediaPlayer.m",
   "app/YZFindBar.m", "app/YZSheets.m", "app/YZDialog.m", "app/YZErrorPopup.m", "app/YZShape.m", "app/YZLog.m",
   "app/YZCrash.m", "app/YZLogController.m", "app/YZSystemNotifier.m", "app/YZSitesController.m", "app/YZCertificates.m", "app/YZCertificatesController.m",
   "app/YZAdblockController.m", "app/YZDebugOverlay.m", "app/YZTranslation.m", "app/YZTranslateBar.m",
@@ -273,6 +273,10 @@ to = "NOTICE-Emoji.txt"
 [[ipa.ipa-armv7.file]]
 from = "app/NOTICE-Noto.txt"
 to = "NOTICE-Noto.txt"
+
+[[ipa.ipa-armv7.file]]
+from = "app/NOTICE-Readability.txt"
+to = "NOTICE-Readability.txt"
 
 # the emoji font and the script fonts: tools/make_emoji_font.py and tools/make_fallback_fonts.py write them
 [[ipa.ipa-armv7.tree]]
@@ -1016,6 +1020,10 @@ to = "NOTICE-Emoji.txt"
 from = "app/NOTICE-Noto.txt"
 to = "NOTICE-Noto.txt"
 
+[[ipa.ipa-arm64.file]]
+from = "app/NOTICE-Readability.txt"
+to = "NOTICE-Readability.txt"
+
 # the emoji font and the script fonts: tools/make_emoji_font.py and tools/make_fallback_fonts.py write them
 [[ipa.ipa-arm64.tree]]
 from = "app/fonts"
@@ -1757,6 +1765,10 @@ to = "NOTICE-Emoji.txt"
 [[ipa.ipa.file]]
 from = "app/NOTICE-Noto.txt"
 to = "NOTICE-Noto.txt"
+
+[[ipa.ipa.file]]
+from = "app/NOTICE-Readability.txt"
+to = "NOTICE-Readability.txt"
 
 # the emoji font and the script fonts: tools/make_emoji_font.py and tools/make_fallback_fonts.py write them
 [[ipa.ipa.tree]]
@@ -2553,6 +2565,10 @@ src = ["core/yozora_blur.c", "tests/test_blur.c"]
 cflags = ["-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O1", "-g", "-Icore"]
 sanitize = "address,undefined"
 
+[test.pagesave]
+src = ["core/yozora_pagesave.c", "tests/test_pagesave.c"]
+cflags = ["-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O1", "-g", "-Icore"]
+sanitize = "address,undefined"
 
 [test.userscript]
 src = ["core/yozora_userscript.c", "core/yozora_userscripts.c", "tests/test_userscript.c"]

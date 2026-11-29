@@ -22,6 +22,7 @@ function(yozora_add_core)
         "${yozora_root}/core/core/YozoraSites.cpp"
         "${yozora_root}/core/core/YozoraAdblock.cpp"
         "${yozora_root}/core/core/YozoraTranslate.cpp"
+        "${yozora_root}/core/core/YozoraPageTools.cpp"
         "${yozora_root}/core/core/YozoraUserscripts.cpp"
         "${yozora_root}/core/yozora_types.c"
         "${yozora_root}/core/yozora_navigation.c"
@@ -30,6 +31,7 @@ function(yozora_add_core)
         "${yozora_root}/core/yozora_useragent.c"
         "${yozora_root}/core/yozora_userscript.c"
         "${yozora_root}/core/yozora_userscripts.c"
+        "${yozora_root}/core/yozora_pagesave.c"
         "${yozora_root}/core/yozora_dns.c"
         "${yozora_root}/core/yozora_signin.c"
         "${yozora_root}/core/yozora_icon_environment.c"
@@ -58,7 +60,7 @@ function(yozora_add_core)
     endif ()
     # glibc 2.43 declares memchr and strchr with _Generic, which -pedantic reports in C99 mode on the host
     set_source_files_properties("${yozora_root}/core/yozora_types.c" "${yozora_root}/core/yozora_navigation.c"
-        "${yozora_root}/core/yozora_store.c" "${yozora_root}/core/yozora_address.c" "${yozora_root}/core/yozora_useragent.c" "${yozora_root}/core/yozora_userscript.c" "${yozora_root}/core/yozora_userscripts.c" "${yozora_root}/core/yozora_dns.c" "${yozora_root}/core/yozora_accent.c" "${yozora_root}/core/yozora_playlist.c" "${yozora_root}/core/yozora_icons.c" "${yozora_root}/core/yozora_mp4.c" "${yozora_root}/core/yozora_ts.c" "${yozora_root}/core/yozora_hls.c" "${yozora_root}/core/yozora_release.c" "${yozora_root}/core/yozora_log.c" "${yozora_root}/core/yozora_stream_proxy.c" "${yozora_root}/core/yozora_blocklist.c" "${yozora_root}/core/yozora_filter.c" "${yozora_root}/core/yozora_sitegrants.c" "${yozora_root}/core/yozora_budget.c" "${yozora_root}/core/yozora_httpcache.c" "${yozora_root}/core/yozora_keys.c" "${yozora_root}/core/yozora_motion.c" "${yozora_root}/core/yozora_zoom.c" "${yozora_root}/core/yozora_debug.c" "${yozora_root}/core/yozora_translate.c" "${yozora_root}/core/yozora_transfer.c" "${yozora_root}/core/yozora_color.c" "${yozora_root}/core/yozora_render_plan.c" "${yozora_root}/core/yozora_signin.c" "${yozora_root}/core/yozora_icon_environment.c" PROPERTIES COMPILE_OPTIONS "-std=c99;-Wall;-Wextra;-Werror;-pedantic;-Wno-c11-extensions")
+        "${yozora_root}/core/yozora_store.c" "${yozora_root}/core/yozora_address.c" "${yozora_root}/core/yozora_useragent.c" "${yozora_root}/core/yozora_userscript.c" "${yozora_root}/core/yozora_userscripts.c" "${yozora_root}/core/yozora_pagesave.c" "${yozora_root}/core/yozora_dns.c" "${yozora_root}/core/yozora_accent.c" "${yozora_root}/core/yozora_playlist.c" "${yozora_root}/core/yozora_icons.c" "${yozora_root}/core/yozora_mp4.c" "${yozora_root}/core/yozora_ts.c" "${yozora_root}/core/yozora_hls.c" "${yozora_root}/core/yozora_release.c" "${yozora_root}/core/yozora_log.c" "${yozora_root}/core/yozora_stream_proxy.c" "${yozora_root}/core/yozora_blocklist.c" "${yozora_root}/core/yozora_filter.c" "${yozora_root}/core/yozora_sitegrants.c" "${yozora_root}/core/yozora_budget.c" "${yozora_root}/core/yozora_httpcache.c" "${yozora_root}/core/yozora_keys.c" "${yozora_root}/core/yozora_motion.c" "${yozora_root}/core/yozora_zoom.c" "${yozora_root}/core/yozora_debug.c" "${yozora_root}/core/yozora_translate.c" "${yozora_root}/core/yozora_transfer.c" "${yozora_root}/core/yozora_color.c" "${yozora_root}/core/yozora_render_plan.c" "${yozora_root}/core/yozora_signin.c" "${yozora_root}/core/yozora_icon_environment.c" PROPERTIES COMPILE_OPTIONS "-std=c99;-Wall;-Wextra;-Werror;-pedantic;-Wno-c11-extensions")
     if (NOT ENABLE_WEBASSEMBLY)
         # JavaScriptCore has no WebAssembly on armv7 (nor in the host trees), core/wasm answers for it and
         # core/core/yozora_wasm_api.js is the page api. the arm64 slice built with YOZORA_WASM=ON keeps the
@@ -78,6 +80,12 @@ function(yozora_add_core)
     file(READ "${yozora_root}/core/core/yozora_translate.js" yozora_translate_js)
     file(WRITE "${CMAKE_BINARY_DIR}/yozora_translate_script.inc" "R\"YZJS(${yozora_translate_js})YZJS\"")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${yozora_root}/core/core/yozora_translate.js")
+    # reader mode and saving a page: Readability (Apache 2.0, core/core/yozora_readability.js) and the two scripts that use it, the same way
+    foreach (yozora_tool_script readability reader snapshot)
+        file(READ "${yozora_root}/core/core/yozora_${yozora_tool_script}.js" yozora_tool_js)
+        file(WRITE "${CMAKE_BINARY_DIR}/yozora_${yozora_tool_script}_script.inc" "R\"YZJS(${yozora_tool_js})YZJS\"")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${yozora_root}/core/core/yozora_${yozora_tool_script}.js")
+    endforeach ()
     get_target_property(yozora_includes WebCore INCLUDE_DIRECTORIES)
     target_include_directories(YozoraCore PRIVATE ${yozora_includes}
         "${CMAKE_BINARY_DIR}" "${YOZORA_WEBCORE_ROOT}"

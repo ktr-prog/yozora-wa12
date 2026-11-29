@@ -2939,6 +2939,9 @@ static UIColor *YZColorFromCSS(NSString *text) {
     if (!incognito)
         add(YZMenuHistory, YZT(@"История"), YZIconHistory);
     add(YZMenuDownloads, YZT(@"Загрузки"), YZIconDownload);
+    // a saved page is a file that stays, the private session keeps none
+    if (!incognito)
+        add(YZMenuSavedPages, YZT(@"Сохранённые страницы"), YZIconReceiptLong);
     if (!blank) {
         // the flat and the floating bar have no star, the page is kept and dropped from the menu
         if ([YZTheme barKeepsStarInMenu]) {
@@ -2950,6 +2953,9 @@ static UIColor *YZColorFromCSS(NSString *text) {
             add(YZMenuShare, YZT(@"Поделиться"), YZIconShare);
         add(YZMenuFindInPage, YZT(@"Найти на странице"), YZIconSearch);
         add(YZMenuTranslate, YZT(@"Перевести страницу"), YZIconTranslate);
+        add(YZMenuReader, YZT(@"Режим чтения"), YZIconFont);
+        if (!incognito)
+            add(YZMenuSavePage, YZT(@"Сохранить страницу"), YZIconDownload);
         // the pause of a site is kept for the profile, the private session keeps nothing
         NSString *site = incognito || ![YZSettings blockTrackers] ? nil : [self adblockSite];
         if (site) {
@@ -2997,6 +3003,126 @@ static UIColor *YZColorFromCSS(NSString *text) {
     if ([YZTheme isPad])
         navigation.modalPresentationStyle = UIModalPresentationFormSheet;
     [self presentViewController:navigation animated:YES completion:nil];
+}
+
+#pragma mark reader mode and saved pages
+
+// #rrggbb of a color, for the style of the reader page
+static NSString *YZHexOfColor(UIColor *color) {
+    CGFloat red = 0, green = 0, blue = 0, alpha = 0;
+    if (![color getRed:&red green:&green blue:&blue alpha:&alpha])
+        return @"#6750a4";
+    return [NSString stringWithFormat:@"#%02x%02x%02x", (int)lroundf((float)red * 255), (int)lroundf((float)green * 255), (int)lroundf((float)blue * 255)];
+}
+
+// how much of a page may be put inside a saved copy: the text of the page is built in memory twice, so a phone with less gets less
+static size_t YZSnapshotBudget(void) {
+    unsigned long long memory = (unsigned long long)[[NSProcessInfo processInfo] physicalMemory];
+    if (memory >= 1500ULL * 1024 * 1024)
+        return 40u * 1024 * 1024;
+    if (memory >= 700ULL * 1024 * 1024)
+        return 16u * 1024 * 1024;
+    return 6u * 1024 * 1024;
+}
+
+// the article of the page as a page of its own. a page with no article says so. leaving it is a reload of the page
+- (void)openReader {
+    if (!_core || [[self currentTab] isBlank])
+        return;
+    yozora_core *core = _core;
+    NSString *theme = [YZSettings theme] == YZThemeBlack ? @"black" : ([YZSettings theme] == YZThemeDark || [YZSettings incognito] ? @"dark" : @"light");
+    NSString *params = [NSString stringWithFormat:@"{\"theme\":\"%@\",\"accent\":\"%@\",\"fontPercent\":%d}", theme, YZHexOfColor([YZTheme accentColor]), (int)[YZSettings textZoom]];
+    NSString *address = [[[self currentURL] copy] autorelease];
+    [self showBanner:YZT(@"Готовлю режим чтения…")];
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        char *html = yozora_core_reader_page(core, [params UTF8String]);
+        NSData *data = html ? [NSData dataWithBytesNoCopy:html length:strlen(html) freeWhenDone:YES] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            // the tab may have changed while the page was read
+            if (core != _core)
+                return;
+            if (!data || !yozora_core_load_html(core, [data bytes], [data length], [address UTF8String])) {
+                [self showBanner:YZT(@"На странице нет статьи для режима чтения")];
+                return;
+            }
+            [self showBanner:nil];
+            [self updateChromeForced:YES];
+        });
+    });
+}
+
+// the page whole as one file in the library of saved pages. the text is made on the core thread, the file is written here, off the main thread
+- (void)saveCurrentPage {
+    if (!_core || [[self currentTab] isBlank])
+        return;
+    yozora_core *core = _core;
+    NSString *address = [[[self currentURL] copy] autorelease];
+    NSString *title = [[[self currentTab].title copy] autorelease];
+    NSString *directory = [YZSettings savedPagesDirectory];
+    size_t budget = YZSnapshotBudget();
+    [self showBanner:YZT(@"Сохраняю страницу…")];
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        char *html = yozora_core_page_snapshot(core, budget);
+        NSString *problem = nil;
+        if (!html) {
+            problem = YZT(@"Страницу не удалось сохранить: она не загрузилась или не хватило памяти");
+        } else {
+            char identifier[YOZORA_PAGESAVE_ID_LENGTH + 1];
+            yozora_pagesave_status status = yozora_pagesave_save([directory fileSystemRepresentation], [address UTF8String], [title length] ? [title UTF8String] : "",
+                                                                 (int64_t)time(NULL), html, strlen(html), identifier, sizeof identifier);
+            if (status == YOZORA_PAGESAVE_FULL)
+                problem = YZT(@"В библиотеке сохранённых страниц нет места: удалите ненужные");
+            else if (status == YOZORA_PAGESAVE_TOO_LARGE)
+                problem = YZT(@"Страница слишком большая для сохранения");
+            else if (status != YOZORA_PAGESAVE_OK)
+                problem = YZT(@"Страницу не удалось записать на диск");
+            if (status != YOZORA_PAGESAVE_OK)
+                NSLog(@"yozora: the page was not saved, status %d", (int)status);
+            free(html);
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self showBanner:problem ? problem : YZT(@"Страница сохранена")];
+        });
+    });
+}
+
+- (void)presentSavedPages {
+    YZSavedPagesController *saved = [[YZSavedPagesController alloc] init];
+    saved.savedDelegate = self;
+    YZPanelNavigationController *navigation = [[YZPanelNavigationController alloc] initWithRootViewController:saved];
+    [self presentPanel:navigation];
+    [navigation release];
+    [saved release];
+}
+
+- (void)savedPagesController:(YZSavedPagesController *)controller openPage:(NSString *)identifier address:(NSString *)address saved:(NSDate *)date {
+    (void)controller;
+    size_t length = 0;
+    char *html = yozora_pagesave_read([[YZSettings savedPagesDirectory] fileSystemRepresentation], [identifier UTF8String], &length);
+    [self dismissViewControllerAnimated:YES completion:nil];
+    if (!_core || !html) {
+        free(html);
+        [self showBanner:YZT(@"Сохранённую страницу не удалось прочитать")];
+        return;
+    }
+    [self closeFindBar];
+    BOOL started = yozora_core_load_html(_core, html, length, [address UTF8String]);
+    free(html);
+    if (!started) {
+        [self showBanner:YZT(@"Сохранённую страницу не удалось открыть")];
+        return;
+    }
+    [self currentTab].url = address;
+    NSDateFormatter *formatter = [[[NSDateFormatter alloc] init] autorelease];
+    [formatter setDateStyle:NSDateFormatterMediumStyle];
+    [formatter setTimeStyle:NSDateFormatterShortStyle];
+    [self showBanner:[NSString stringWithFormat:YZT(@"Сохранённая копия от %@"), [formatter stringFromDate:date]]];
+    [self updateChromeForced:YES];
+}
+
+- (void)savedPagesControllerDidFinish:(YZSavedPagesController *)controller {
+    (void)controller;
+    [self dismissViewControllerAnimated:YES completion:nil];
 }
 
 - (void)presentList:(YZListKind)kind {
@@ -3048,6 +3174,15 @@ static UIColor *YZColorFromCSS(NSString *text) {
         break;
     case YZMenuTranslate:
         [self presentTranslateSheet];
+        break;
+    case YZMenuReader:
+        [self openReader];
+        break;
+    case YZMenuSavePage:
+        [self saveCurrentPage];
+        break;
+    case YZMenuSavedPages:
+        [self presentSavedPages];
         break;
     case YZMenuAdblock:
         [self toggleAdblockForSite];

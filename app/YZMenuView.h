@@ -12,7 +12,10 @@ typedef enum {
     YZMenuShare,
     YZMenuTranslate,
     YZMenuAdblock,
-    YZMenuBookmarkPage
+    YZMenuBookmarkPage,
+    YZMenuReader,
+    YZMenuSavePage,
+    YZMenuSavedPages
 } YZMenuItem;
 
 @protocol YZMenuViewDelegate;

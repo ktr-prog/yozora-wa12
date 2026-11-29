@@ -236,6 +236,19 @@ int yozora_set_user_agent(const char *text);
 void yozora_userscripts_set_directory(const char *directory);
 void yozora_userscripts_reload(void);
 int yozora_userscripts_take_offer(char *url, size_t capacity);
+
+/* reader mode and saving a page whole. both run in an isolated world of the top frame and return a malloc'd UTF-8 text (free it), NULL when there
+   is no page, nothing to return, or no room. they block the calling thread until the core thread has run them: call them off the main thread.
+   reader_page takes {"theme":"light"|"dark"|"black","accent":"#rrggbb","fontPercent":70..250} and returns the html of the article of the page
+   (core/core/yozora_reader.js over Readability), NULL when the page holds no article. page_snapshot returns the page as one html text with its
+   pictures, style sheets and the fonts and backgrounds of those put inside from the memory cache of the core, as much as budget_bytes of them, the
+   rest keeps its address on the net (core/core/yozora_snapshot.js). scripts and frames are left out */
+char *yozora_core_reader_page(yozora_core *core, const char *params);
+char *yozora_core_page_snapshot(yozora_core *core, size_t budget_bytes);
+/* loads html as the page at base_url (an http or https address, which the page, its history entry and its relative addresses take): the saved
+   page or the reader page. the text is copied, only the first length bytes count. 0 when the address or the text is not usable */
+int yozora_core_load_html(yozora_core *core, const char *html, size_t length, const char *base_url);
+
 /* <video> and <audio> are WebCore elements, the core has no decoder and the system plays the stream. a media
    element that loads an http or https address makes the core queue an OPEN request with a new id, the
    interface opens a player for it, puts the video under the page where yozora_core_videos says (the page
