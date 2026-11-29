@@ -1,11 +1,17 @@
 #import "YZUserscriptsController.h"
+#import "YZClassic.h"
 #import "YZCompat.h"
+#import "YZControls.h"
 #import "YZCrash.h"
 #import "YZDialog.h"
+#import "YZMotion.h"
+#import "YZPopupMenu.h"
+#import "YZSheets.h"
 #import "YZSettings.h"
 #import "YZStrings.h"
 #import "YZTheme.h"
 #import <QuartzCore/QuartzCore.h>
+#import <objc/message.h>
 #include <strings.h>
 #include "yozora_core.h"
 
@@ -190,16 +196,212 @@ static UIImage *YZTampermonkeyLogo(CGFloat size) {
     return image;
 }
 
+typedef enum { YZScriptGlyphUpload, YZScriptGlyphClipboard } YZScriptGlyphKind;
+
+// the two glyphs of the header on the 24 point grid of the bundled masks: an arrow rising out of a tray (a file goes in) and a clipboard with an
+// arrow going down into it (the copied script is taken). the bundle has neither
+static UIImage *YZScriptGlyph(YZScriptGlyphKind kind, CGFloat size, UIColor *color) {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(size, size), NO, 0);
+    CGFloat s = size / 24;
+    [color setStroke];
+    [color setFill];
+    NSMutableArray *paths = [NSMutableArray array];
+    UIBezierPath *path = [UIBezierPath bezierPath];
+    if (kind == YZScriptGlyphUpload) {
+        [path moveToPoint:CGPointMake(4.5f * s, 14 * s)];
+        [path addLineToPoint:CGPointMake(4.5f * s, 18.5f * s)];
+        [path addLineToPoint:CGPointMake(19.5f * s, 18.5f * s)];
+        [path addLineToPoint:CGPointMake(19.5f * s, 14 * s)];
+        [paths addObject:path];
+        UIBezierPath *shaft = [UIBezierPath bezierPath];
+        [shaft moveToPoint:CGPointMake(12 * s, 15 * s)];
+        [shaft addLineToPoint:CGPointMake(12 * s, 4.5f * s)];
+        [shaft moveToPoint:CGPointMake(7.5f * s, 9 * s)];
+        [shaft addLineToPoint:CGPointMake(12 * s, 4.5f * s)];
+        [shaft addLineToPoint:CGPointMake(16.5f * s, 9 * s)];
+        [paths addObject:shaft];
+    } else {
+        [paths addObject:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(5 * s, 5 * s, 14 * s, 16 * s) cornerRadius:2.5f * s]];
+        UIBezierPath *clip = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(9 * s, 2.8f * s, 6 * s, 4 * s) cornerRadius:1.2f * s];
+        [clip fill];
+        UIBezierPath *arrow = [UIBezierPath bezierPath];
+        [arrow moveToPoint:CGPointMake(12 * s, 10 * s)];
+        [arrow addLineToPoint:CGPointMake(12 * s, 17 * s)];
+        [arrow moveToPoint:CGPointMake(8.8f * s, 14 * s)];
+        [arrow addLineToPoint:CGPointMake(12 * s, 17 * s)];
+        [arrow addLineToPoint:CGPointMake(15.2f * s, 14 * s)];
+        [paths addObject:arrow];
+    }
+    for (UIBezierPath *stroke in paths) {
+        stroke.lineWidth = 1.8f * s;
+        stroke.lineCapStyle = kCGLineCapRound;
+        stroke.lineJoinStyle = kCGLineJoinRound;
+        [stroke stroke];
+    }
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return image;
+}
+
+static const NSUInteger YZScriptFoldersMax = 32;
+static const NSUInteger YZScriptFolderNameMax = 32;
+
+// the catalogs of the scripts: names and which script is in which. kept beside the library, not in it, so the core that reads the library never
+// meets it. a script is in one catalog or none, a catalog is gone from the list only when the person removes it
+@interface YZScriptFolders : NSObject
++ (NSArray *)names;
++ (NSString *)folderOfScript:(NSString *)identifier;
++ (NSInteger)countIn:(NSString *)folder;
++ (NSString *)cleanName:(NSString *)text;
+// nil when it worked, else what to tell the person
++ (NSString *)create:(NSString *)name;
++ (NSString *)rename:(NSString *)old to:(NSString *)name;
++ (NSString *)remove:(NSString *)name;
++ (NSString *)assignScript:(NSString *)identifier to:(NSString *)folder;
++ (void)keepOnly:(NSSet *)identifiers;
+@end
+
+@implementation YZScriptFolders
+
++ (NSString *)path { return [[YZSettings userscriptsDirectory] stringByAppendingString:@".folders.plist"]; }
+
++ (NSMutableDictionary *)readState {
+    NSDictionary *stored = [NSDictionary dictionaryWithContentsOfFile:[self path]];
+    NSArray *names = [stored objectForKey:@"folders"];
+    NSDictionary *assign = [stored objectForKey:@"assign"];
+    NSMutableDictionary *result = [NSMutableDictionary dictionary];
+    [result setObject:[names isKindOfClass:[NSArray class]] ? [NSMutableArray arrayWithArray:names] : [NSMutableArray array] forKey:@"folders"];
+    [result setObject:[assign isKindOfClass:[NSDictionary class]] ? [NSMutableDictionary dictionaryWithDictionary:assign] : [NSMutableDictionary dictionary] forKey:@"assign"];
+    return result;
+}
+
+// a write that fails is told to the person: the catalogs would be gone at the next start
++ (NSString *)save:(NSMutableDictionary *)state {
+    [state setObject:[NSNumber numberWithInt:1] forKey:@"version"];
+    if (![state writeToFile:[self path] atomically:YES])
+        return YZT(@"Не удалось сохранить каталоги");
+    return nil;
+}
+
++ (NSArray *)names { return [[self readState] objectForKey:@"folders"]; }
+
++ (NSString *)folderOfScript:(NSString *)identifier {
+    NSMutableDictionary *state = [self readState];
+    NSString *folder = [[state objectForKey:@"assign"] objectForKey:identifier];
+    return [[state objectForKey:@"folders"] containsObject:folder] ? folder : nil;
+}
+
++ (NSInteger)countIn:(NSString *)folder {
+    NSInteger count = 0;
+    NSDictionary *assign = [[self readState] objectForKey:@"assign"];
+    for (NSString *key in assign)
+        count += [[assign objectForKey:key] isEqualToString:folder] ? 1 : 0;
+    return count;
+}
+
++ (NSString *)cleanName:(NSString *)text {
+    NSString *name = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    return [name length] > YZScriptFolderNameMax ? [name substringToIndex:YZScriptFolderNameMax] : name;
+}
+
++ (BOOL)name:(NSString *)name existsIn:(NSArray *)names {
+    for (NSString *other in names) {
+        if ([other caseInsensitiveCompare:name] == NSOrderedSame)
+            return YES;
+    }
+    return NO;
+}
+
++ (NSString *)create:(NSString *)text {
+    NSString *name = [self cleanName:text];
+    if (![name length])
+        return YZT(@"Нужно название каталога");
+    NSMutableDictionary *state = [self readState];
+    NSMutableArray *names = [state objectForKey:@"folders"];
+    if ([self name:name existsIn:names])
+        return YZT(@"Каталог с таким названием уже есть");
+    if ([names count] >= YZScriptFoldersMax)
+        return [NSString stringWithFormat:YZT(@"Каталогов уже %d, это предел"), (int)YZScriptFoldersMax];
+    [names addObject:name];
+    return [self save:state];
+}
+
++ (NSString *)rename:(NSString *)old to:(NSString *)text {
+    NSString *name = [self cleanName:text];
+    if (![name length])
+        return YZT(@"Нужно название каталога");
+    NSMutableDictionary *state = [self readState];
+    NSMutableArray *names = [state objectForKey:@"folders"];
+    NSUInteger index = [names indexOfObject:old];
+    if (index == NSNotFound)
+        return YZT(@"Каталога уже нет");
+    if ([old caseInsensitiveCompare:name] != NSOrderedSame && [self name:name existsIn:names])
+        return YZT(@"Каталог с таким названием уже есть");
+    [names replaceObjectAtIndex:index withObject:name];
+    NSMutableDictionary *assign = [state objectForKey:@"assign"];
+    for (NSString *key in [assign allKeys]) {
+        if ([[assign objectForKey:key] isEqualToString:old])
+            [assign setObject:name forKey:key];
+    }
+    return [self save:state];
+}
+
++ (NSString *)remove:(NSString *)name {
+    NSMutableDictionary *state = [self readState];
+    [[state objectForKey:@"folders"] removeObject:name];
+    NSMutableDictionary *assign = [state objectForKey:@"assign"];
+    for (NSString *key in [assign allKeys]) {
+        if ([[assign objectForKey:key] isEqualToString:name])
+            [assign removeObjectForKey:key];
+    }
+    return [self save:state];
+}
+
++ (NSString *)assignScript:(NSString *)identifier to:(NSString *)folder {
+    NSMutableDictionary *state = [self readState];
+    NSMutableDictionary *assign = [state objectForKey:@"assign"];
+    if (folder) {
+        if (![[state objectForKey:@"folders"] containsObject:folder])
+            return YZT(@"Каталога уже нет");
+        [assign setObject:folder forKey:identifier];
+    } else {
+        [assign removeObjectForKey:identifier];
+    }
+    return [self save:state];
+}
+
+// a script that was removed leaves no mark behind
++ (void)keepOnly:(NSSet *)identifiers {
+    NSMutableDictionary *state = [self readState];
+    NSMutableDictionary *assign = [state objectForKey:@"assign"];
+    BOOL changed = NO;
+    for (NSString *key in [assign allKeys]) {
+        if (![identifiers containsObject:key]) {
+            [assign removeObjectForKey:key];
+            changed = YES;
+        }
+    }
+    if (changed) {
+        NSString *problem = [self save:state];
+        if (problem)
+            NSLog(@"yozora: the catalogs of the scripts could not be cleaned: %@", problem);
+    }
+}
+
+@end
+
 static const CGFloat YZScriptMargin = 20;
 static const CGFloat YZScriptTile = 44;
 static const CGFloat YZScriptTextLeft = 78;
+static const CGFloat YZScriptBarHeight = 76;
+static const CGFloat YZScriptChipsHeight = 48;
+static const NSInteger YZScriptChipAll = 0;
+static const NSInteger YZScriptChipNew = 10000;
 
-// a row of the list: a tile with the first letter of the script, its name and what it is under it, the switch at the right edge. the first row,
-// which installs from the clipboard, has a glyph in the tile and no switch
+// a row of the list: a tile with the first letter of the script, its name and what it is under it, the switch at the right edge
 @interface YZScriptCell : UITableViewCell {
 @public
     UILabel *letter;
-    UIImageView *glyph;
     UISwitch *toggle;
     UIView *line;
 }
@@ -218,10 +420,6 @@ static const CGFloat YZScriptTextLeft = 78;
     letter.layer.cornerRadius = [YZTheme isClassic] ? 8 : 13;
     letter.userInteractionEnabled = NO;
     [self.contentView addSubview:letter];
-    glyph = [[UIImageView alloc] initWithFrame:CGRectZero];
-    glyph.contentMode = UIViewContentModeCenter;
-    glyph.userInteractionEnabled = NO;
-    [self.contentView addSubview:glyph];
     toggle = [[UISwitch alloc] initWithFrame:CGRectZero];
     [self.contentView addSubview:toggle];
     line = [[UIView alloc] initWithFrame:CGRectZero];
@@ -236,10 +434,9 @@ static const CGFloat YZScriptTextLeft = 78;
     [super layoutSubviews];
     CGFloat width = self.contentView.bounds.size.width, height = self.contentView.bounds.size.height;
     letter.frame = CGRectMake(YZScriptMargin, (height - YZScriptTile) / 2, YZScriptTile, YZScriptTile);
-    glyph.frame = letter.frame;
-    CGSize switchSize = toggle.hidden ? CGSizeZero : [toggle sizeThatFits:CGSizeMake(80, 40)];
+    CGSize switchSize = [toggle sizeThatFits:CGSizeMake(80, 40)];
     toggle.frame = CGRectMake(width - YZScriptMargin - switchSize.width, (height - switchSize.height) / 2, switchSize.width, switchSize.height);
-    CGFloat right = toggle.hidden ? width - YZScriptMargin : toggle.frame.origin.x - 12;
+    CGFloat right = toggle.frame.origin.x - 12;
     self.textLabel.frame = CGRectMake(YZScriptTextLeft, height / 2 - 21, right - YZScriptTextLeft, 21);
     self.detailTextLabel.frame = CGRectMake(YZScriptTextLeft, height / 2 + 1, right - YZScriptTextLeft, 18);
     line.frame = CGRectMake(YZScriptTextLeft, height - 1, width - YZScriptTextLeft, 1);
@@ -247,7 +444,6 @@ static const CGFloat YZScriptTextLeft = 78;
 
 - (void)dealloc {
     [letter release];
-    [glyph release];
     [toggle release];
     [line release];
     [super dealloc];
@@ -257,15 +453,33 @@ static const CGFloat YZScriptTextLeft = 78;
 @implementation YZUserscriptsController
 
 - (id)init {
-    self = [super initWithStyle:UITableViewStylePlain];
+    self = [super initWithNibName:nil bundle:nil];
     if (!self)
         return nil;
-    self.title = @"Tampermonkey";
     _items = malloc(sizeof(yozora_userscript_item) * YOZORA_USERSCRIPTS_MAX);
+    _rows = [[NSMutableArray alloc] init];
     return self;
 }
 
 - (void)dealloc {
+    [YZCrash noteLifecycle:@"dealloc" object:self];
+    _table.delegate = nil;
+    _table.dataSource = nil;
+    [_card release];
+    [_bar release];
+    [_logo release];
+    [_titleLabel release];
+    [_subtitleLabel release];
+    [_paste release];
+    [_upload release];
+    [_chips release];
+    [_table release];
+    [_emptyLabel release];
+    [_rows release];
+    [_filter release];
+    [_before release];
+    [_fill removeFromSuperview];
+    [_fill release];
     free(_items);
     [super dealloc];
 }
@@ -274,30 +488,137 @@ static const CGFloat YZScriptTextLeft = 78;
 
 - (UIView *)dialogHost { return self.navigationController ? self.navigationController.view : self.view; }
 
-// the logo over a line that says how many scripts are on
-- (UIView *)headerForWidth:(CGFloat)width {
-    UIView *header = [[[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 148)] autorelease];
-    UIImageView *logo = [[[UIImageView alloc] initWithImage:YZTampermonkeyLogo(72)] autorelease];
-    logo.frame = CGRectMake((width - 72) / 2, 22, 72, 72);
-    logo.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
-    logo.layer.shadowColor = [[UIColor blackColor] CGColor];
-    logo.layer.shadowOpacity = 0.25f;
-    logo.layer.shadowRadius = 8;
-    logo.layer.shadowOffset = CGSizeMake(0, 3);
-    [header addSubview:logo];
-    int on = 0;
-    for (int i = 0; i < _count; ++i)
-        on += _items[i].enabled ? 1 : 0;
-    UILabel *summary = [[[UILabel alloc] initWithFrame:CGRectMake(YZScriptMargin, 106, width - 2 * YZScriptMargin, 20)] autorelease];
-    summary.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    summary.backgroundColor = [UIColor clearColor];
-    summary.textAlignment = YZTextAlignmentCenter;
-    summary.textColor = [YZTheme subtleTextColor];
-    summary.font = [YZTheme systemFontOfSize:14];
-    summary.text = _count ? [NSString stringWithFormat:YZT(@"Включено %d из %d"), on, _count] : YZT(@"Пользовательские скрипты");
-    [header addSubview:summary];
-    return header;
+- (void)loadView {
+    UIView *root = [[UIView alloc] initWithFrame:[[UIScreen mainScreen] applicationFrame]];
+    self.view = root;
+    [root release];
+    _card = [[UIView alloc] initWithFrame:CGRectZero];
+    _card.layer.cornerRadius = [YZTheme sheetRadius];
+    _card.clipsToBounds = YES;
+    [self.view addSubview:_card];
+    _bar = [[UIView alloc] initWithFrame:CGRectZero];
+    [_card addSubview:_bar];
+    _logo = [[UIImageView alloc] initWithImage:YZTampermonkeyLogo(48)];
+    _logo.layer.shadowColor = [[UIColor blackColor] CGColor];
+    _logo.layer.shadowOpacity = 0.28f;
+    _logo.layer.shadowRadius = 6;
+    _logo.layer.shadowOffset = CGSizeMake(0, 2);
+    [_bar addSubview:_logo];
+    _titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    _titleLabel.backgroundColor = [UIColor clearColor];
+    _titleLabel.font = [YZTheme boldSystemFontOfSize:17];
+    [_bar addSubview:_titleLabel];
+    _subtitleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    _subtitleLabel.backgroundColor = [UIColor clearColor];
+    _subtitleLabel.font = [YZTheme systemFontOfSize:12];
+    [_bar addSubview:_subtitleLabel];
+    _paste = [[UIButton buttonWithType:UIButtonTypeCustom] retain];
+    _paste.frame = CGRectMake(0, 0, 44, 44);
+    _paste.layer.cornerRadius = 22;
+    _paste.accessibilityLabel = YZT(@"Установить из буфера обмена");
+    [_paste addTarget:self action:@selector(installFromClipboard) forControlEvents:UIControlEventTouchUpInside];
+    YZMotionAttachBounce(_paste, 0.08f);
+    [_bar addSubview:_paste];
+    _upload = [[UIButton buttonWithType:UIButtonTypeCustom] retain];
+    _upload.frame = CGRectMake(0, 0, 44, 44);
+    _upload.layer.cornerRadius = 22;
+    _upload.accessibilityLabel = YZT(@"Загрузить скрипт");
+    [_upload addTarget:self action:@selector(uploadPressed) forControlEvents:UIControlEventTouchUpInside];
+    YZMotionAttachBounce(_upload, 0.08f);
+    [_bar addSubview:_upload];
+    _chips = [[UIScrollView alloc] initWithFrame:CGRectZero];
+    _chips.showsHorizontalScrollIndicator = NO;
+    _chips.alwaysBounceHorizontal = YES;
+    [_card addSubview:_chips];
+    _table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+    _table.backgroundColor = [UIColor clearColor];
+    _table.separatorStyle = UITableViewCellSeparatorStyleNone;
+    _table.rowHeight = 72;
+    _table.dataSource = self;
+    _table.delegate = self;
+    [_card addSubview:_table];
+    _emptyLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    _emptyLabel.backgroundColor = [UIColor clearColor];
+    _emptyLabel.textAlignment = YZTextAlignmentCenter;
+    _emptyLabel.font = [YZTheme systemFontOfSize:14];
+    _emptyLabel.numberOfLines = 0;
+    _emptyLabel.userInteractionEnabled = NO;
+    [_card addSubview:_emptyLabel];
 }
+
+- (void)styleButton:(UIButton *)button kind:(YZScriptGlyphKind)kind accent:(BOOL)accent {
+    BOOL classic = [YZTheme isClassic];
+    UIColor *fill = classic ? [YZClassic barMidColor] : (accent ? [YZTheme accentColor] : [YZTheme stateColor]);
+    [YZClassic styleKey:button color:fill radius:9 modernRadius:22];
+    UIImage *glyph;
+    if (classic)
+        glyph = [YZClassic stampedImage:YZScriptGlyph(kind, 22, [UIColor whiteColor])];
+    else
+        glyph = YZScriptGlyph(kind, 22, accent ? [UIColor whiteColor] : [YZTheme accentColor]);
+    [button setImage:glyph forState:UIControlStateNormal];
+    if (button.imageView.superview == button)
+        [button bringSubviewToFront:button.imageView];
+    [button setNeedsLayout];
+}
+
+- (void)restyle {
+    self.view.backgroundColor = [YZTheme screenColor];
+    YZPaintBehindScreens(self.navigationController);
+    [YZTheme styleTransparentNavigationBar:self.navigationController.navigationBar];
+    if (!_fill)
+        _fill = [[YZBarFill alloc] initWithFrame:CGRectZero];
+    [_fill applyTheme];
+    YZInstallBarTitle(self, @"Tampermonkey", self, @selector(back));
+    _card.backgroundColor = [YZTheme cardColor];
+    _titleLabel.textColor = [YZTheme textColor];
+    _subtitleLabel.textColor = [YZTheme subtleTextColor];
+    _emptyLabel.textColor = [YZTheme subtleTextColor];
+    [self styleButton:_paste kind:YZScriptGlyphClipboard accent:YES];
+    [self styleButton:_upload kind:YZScriptGlyphUpload accent:NO];
+    [self.view setNeedsLayout];
+}
+
+- (void)back { [self.navigationController popViewControllerAnimated:YES]; }
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [YZCrash note:[NSString stringWithFormat:@"screen %@", NSStringFromClass([self class])]];
+    [self restyle];
+    _animateRows = YES;
+    [self reload];
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    // the logo settles in once, with the spring of the rest of the app
+    YZMotionAnimateEnter(_logo, CGAffineTransformMakeScale(0.7f, 0.7f), 0, YOZORA_MOTION_SPRING, 0);
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    CGFloat width = self.view.bounds.size.width, height = self.view.bounds.size.height;
+    CGFloat top = [YZTheme barOverlap:self.navigationController.navigationBar];
+    YZInstallBarTitle(self, @"Tampermonkey", self, @selector(back));
+    [_fill placeInView:self.view controller:self];
+    CGFloat side = 12;
+    _card.frame = CGRectMake(side, top + 4, width - 2 * side, MAX((CGFloat)0, height - top - 4 - 12));
+    CGFloat cw = _card.bounds.size.width, ch = _card.bounds.size.height;
+    _bar.frame = CGRectMake(0, 0, cw, YZScriptBarHeight);
+    _logo.frame = CGRectMake(16, (YZScriptBarHeight - 48) / 2, 48, 48);
+    CGFloat right = cw - 16 - 22;
+    _upload.center = CGPointMake(right, YZScriptBarHeight / 2);
+    _paste.center = CGPointMake(right - 52, YZScriptBarHeight / 2);
+    CGFloat textLeft = CGRectGetMaxX(_logo.frame) + 14;
+    CGFloat textWidth = MAX((CGFloat)0, CGRectGetMinX(_paste.frame) - 10 - textLeft);
+    _titleLabel.frame = CGRectMake(textLeft, YZScriptBarHeight / 2 - 20, textWidth, 22);
+    _subtitleLabel.frame = CGRectMake(textLeft, YZScriptBarHeight / 2 + 2, textWidth, 16);
+    _chips.frame = CGRectMake(0, YZScriptBarHeight, cw, YZScriptChipsHeight);
+    CGFloat tableTop = YZScriptBarHeight + YZScriptChipsHeight;
+    _table.frame = CGRectMake(0, tableTop, cw, MAX((CGFloat)0, ch - tableTop - 6));
+    _emptyLabel.frame = CGRectMake(YZScriptMargin, tableTop + 18, cw - 2 * YZScriptMargin, MAX((CGFloat)0, [_emptyLabel sizeThatFits:CGSizeMake(MAX(cw - 2 * YZScriptMargin, (CGFloat)10), 2000)].height));
+}
+
+#pragma mark data
 
 - (void)reload {
     int count = yozora_userscripts_list([self directory], _items, YOZORA_USERSCRIPTS_MAX);
@@ -308,76 +629,397 @@ static const CGFloat YZScriptTextLeft = 78;
     _count = count;
     // by name, so a row keeps its place when a script is turned off or replaced
     qsort(_items, (size_t)_count, sizeof(yozora_userscript_item), YZUserscriptCompare);
-    self.tableView.tableHeaderView = [self headerForWidth:self.tableView.bounds.size.width];
-    [self.tableView reloadData];
-    [self updateEmptyNote];
+    NSMutableSet *known = [NSMutableSet set];
+    for (int i = 0; i < _count; ++i)
+        [known addObject:[NSString stringWithUTF8String:_items[i].id]];
+    [YZScriptFolders keepOnly:known];
+    if (_filter && ![[YZScriptFolders names] containsObject:_filter]) {
+        [_filter release];
+        _filter = nil;
+    }
+    [self rebuildRows];
+    [self rebuildChips];
+    [self updateHeader];
+    [_table reloadData];
+    [self updateEmpty];
+    // rows that came in with the screen or a new catalog are the only ones that move, a switch does not replay it
+    [self performSelector:@selector(stopAnimatingRows) withObject:nil afterDelay:0];
 }
 
-// a list with nothing in it says where scripts come from
-- (void)updateEmptyNote {
-    if (_count) {
-        self.tableView.tableFooterView = nil;
+- (void)stopAnimatingRows { _animateRows = NO; }
+
+- (void)rebuildRows {
+    [_rows removeAllObjects];
+    for (int i = 0; i < _count; ++i) {
+        if (_filter && ![[YZScriptFolders folderOfScript:[NSString stringWithUTF8String:_items[i].id]] isEqualToString:_filter])
+            continue;
+        [_rows addObject:[NSNumber numberWithInt:i]];
+    }
+}
+
+- (const yozora_userscript_item *)itemAtRow:(NSInteger)row {
+    if (row < 0 || row >= (NSInteger)[_rows count])
+        return NULL;
+    return &_items[[[_rows objectAtIndex:(NSUInteger)row] intValue]];
+}
+
+- (void)updateHeader {
+    int on = 0;
+    for (int i = 0; i < _count; ++i)
+        on += _items[i].enabled ? 1 : 0;
+    _titleLabel.text = _count ? [NSString stringWithFormat:YZT(@"Включено %d из %d"), on, _count] : YZT(@"Скриптов нет");
+    NSUInteger folders = [[YZScriptFolders names] count];
+    _subtitleLabel.text = folders ? [NSString stringWithFormat:YZT(@"Каталогов: %lu"), (unsigned long)folders] : YZT(@"Каталогов нет");
+}
+
+- (void)updateEmpty {
+    BOOL empty = [_rows count] == 0;
+    if (empty) {
+        _emptyLabel.text = _filter ? YZT(@"В каталоге пусто. Новые скрипты попадут сюда, а прежние можно перенести через меню скрипта")
+                                   : YZT(@"Скриптов нет. Откройте ссылку на файл .user.js на странице, вставьте скрипт из буфера обмена или загрузите файл");
+    }
+    _emptyLabel.hidden = !empty;
+    [self.view setNeedsLayout];
+}
+
+#pragma mark catalog chips
+
+- (UIButton *)chipWithTitle:(NSString *)title glyph:(UIImage *)glyph selected:(BOOL)selected tag:(NSInteger)tag {
+    UIButton *chip = [UIButton buttonWithType:UIButtonTypeCustom];
+    BOOL classic = [YZTheme isClassic];
+    UIColor *fill = selected ? (classic ? [YZClassic barMidColor] : [YZTheme accentColor]) : (classic ? [UIColor colorWithWhite:0.5f alpha:1] : [YZTheme stateColor]);
+    [YZClassic styleKey:chip color:fill radius:9 modernRadius:16];
+    chip.titleLabel.font = [YZTheme boldSystemFontOfSize:14];
+    chip.contentEdgeInsets = UIEdgeInsetsMake(0, 14, 0, 14);
+    if (title)
+        [chip setTitle:title forState:UIControlStateNormal];
+    if (!classic)
+        [chip setTitleColor:selected ? [UIColor whiteColor] : [YZTheme textColor] forState:UIControlStateNormal];
+    if (glyph) {
+        [chip setImage:glyph forState:UIControlStateNormal];
+        chip.titleEdgeInsets = UIEdgeInsetsMake(0, 6, 0, -6);
+        chip.contentEdgeInsets = UIEdgeInsetsMake(0, 14, 0, 20);
+    }
+    chip.tag = tag;
+    [chip addTarget:self action:@selector(chipTapped:) forControlEvents:UIControlEventTouchUpInside];
+    YZMotionAttachBounce(chip, 0.06f);
+    [chip sizeToFit];
+    CGRect frame = chip.frame;
+    frame.size.height = 32;
+    frame.size.width = MAX(frame.size.width, (CGFloat)44);
+    chip.frame = frame;
+    return chip;
+}
+
+- (void)rebuildChips {
+    NSArray *old = [[_chips subviews] copy];
+    for (UIView *view in old)
+        [view removeFromSuperview];
+    [old release];
+    NSArray *names = [YZScriptFolders names];
+    CGFloat x = 16;
+    NSMutableArray *chips = [NSMutableArray array];
+    [chips addObject:[self chipWithTitle:[NSString stringWithFormat:@"%@ %d", YZT(@"Все"), _count] glyph:nil selected:_filter == nil tag:YZScriptChipAll]];
+    for (NSUInteger i = 0; i < [names count]; ++i) {
+        NSString *name = [names objectAtIndex:i];
+        NSString *title = [NSString stringWithFormat:@"%@ %ld", name, (long)[YZScriptFolders countIn:name]];
+        [chips addObject:[self chipWithTitle:title glyph:nil selected:[name isEqualToString:_filter] tag:(NSInteger)i + 1]];
+    }
+    UIImage *plus = [YZTheme icon:YZIconPlus size:16 color:[YZTheme isClassic] ? [UIColor whiteColor] : [YZTheme accentColor]];
+    [chips addObject:[self chipWithTitle:YZT(@"Каталог") glyph:plus selected:NO tag:YZScriptChipNew]];
+    for (UIButton *chip in chips) {
+        CGRect frame = chip.frame;
+        frame.origin = CGPointMake(x, (YZScriptChipsHeight - frame.size.height) / 2);
+        chip.frame = frame;
+        [_chips addSubview:chip];
+        x = CGRectGetMaxX(frame) + 8;
+    }
+    _chips.contentSize = CGSizeMake(x + 8, YZScriptChipsHeight);
+}
+
+- (void)chipTapped:(UIButton *)chip {
+    NSArray *names = [YZScriptFolders names];
+    if (chip.tag == YZScriptChipNew) {
+        [self askNewCatalogForScript:nil];
         return;
     }
-    CGFloat width = self.tableView.bounds.size.width;
-    UILabel *note = [[[UILabel alloc] initWithFrame:CGRectMake(YZScriptMargin, 14, width - 2 * YZScriptMargin, 64)] autorelease];
-    note.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    note.backgroundColor = [UIColor clearColor];
-    note.textColor = [YZTheme subtleTextColor];
-    note.textAlignment = YZTextAlignmentCenter;
-    note.font = [YZTheme systemFontOfSize:14];
-    note.numberOfLines = 0;
-    note.text = YZT(@"Скриптов нет. Откройте ссылку на файл .user.js на странице или нажмите «плюс»");
-    UIView *holder = [[[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 90)] autorelease];
-    [holder addSubview:note];
-    self.tableView.tableFooterView = holder;
+    NSString *chosen = chip.tag == YZScriptChipAll || (NSUInteger)chip.tag > [names count] ? nil : [names objectAtIndex:(NSUInteger)chip.tag - 1];
+    // a second tap on the open catalog is how its own menu is reached
+    if (chosen && [chosen isEqualToString:_filter]) {
+        [self showCatalogMenuFromChip:chip];
+        return;
+    }
+    if ((chosen == nil && _filter == nil) || [chosen isEqualToString:_filter])
+        return;
+    [_filter release];
+    _filter = [chosen copy];
+    _animateRows = YES;
+    [UIView transitionWithView:_card duration:0.18 options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction animations:^{
+        [self rebuildRows];
+        [self rebuildChips];
+        [_table reloadData];
+        [_table setContentOffset:CGPointZero];
+        [self updateEmpty];
+    } completion:nil];
+    [self performSelector:@selector(stopAnimatingRows) withObject:nil afterDelay:0];
 }
 
-- (void)backPressed { [self.navigationController popViewControllerAnimated:YES]; }
+#pragma mark menus and cards
 
-- (UIBarButtonItem *)iconItem:(YZIcon)icon label:(NSString *)label action:(SEL)action {
-    UIBarButtonItem *item = [[[UIBarButtonItem alloc] initWithImage:[YZTheme icon:icon size:24 color:[YZTheme barInkColor]] style:UIBarButtonItemStylePlain
-                                                              target:self action:action] autorelease];
-    item.accessibilityLabel = label;
-    return item;
+- (void)showMenuTitles:(NSArray *)titles icons:(NSArray *)icons anchor:(CGPoint)anchor handler:(void (^)(NSInteger index))handler {
+    YZPopupMenu *menu = [[YZPopupMenu alloc] initWithTitles:titles icons:icons handler:handler];
+    [menu showInView:[self dialogHost] anchor:anchor];
+    // the host holds it now and the menu goes away by itself
+    [menu release];
 }
 
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    // the title of the bar is the name of the screen, an arrow goes back and a plus adds, the large title of the other lists is not used here
-    self.navigationItem.title = @"Tampermonkey";
-    self.navigationItem.hidesBackButton = YES;
-    self.navigationItem.leftBarButtonItem = [self iconItem:YZIconBack label:YZT(@"Назад") action:@selector(backPressed)];
-    self.navigationItem.rightBarButtonItem = [self iconItem:YZIconPlus label:YZT(@"Добавить") action:@selector(addPressed)];
-}
-
-- (void)viewWillAppear:(BOOL)animated {
-    [super viewWillAppear:animated];
-    [YZCrash note:[NSString stringWithFormat:@"screen %@", NSStringFromClass([self class])]];
-    self.tableView.backgroundColor = [YZTheme screenColor];
-    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
-    self.tableView.rowHeight = 72;
-    [YZTheme styleNavigationBar:self.navigationController.navigationBar];
-    [self reload];
-}
-
-#pragma mark add and install
+- (NSNumber *)icon:(YZIcon)icon { return [NSNumber numberWithInt:(int)icon]; }
 
 - (void)showProblem:(NSString *)problem {
     YZDialog *dialog = [YZDialog dialogWithTitle:YZT(@"Ошибка") message:problem cancelTitle:nil confirmTitle:YZT(@"Готово") destructive:NO handler:nil];
     [dialog showInView:[self dialogHost]];
 }
 
+- (void)showCatalogMenuFromChip:(UIButton *)chip {
+    NSString *folder = [[_filter copy] autorelease];
+    CGPoint anchor = [chip.superview convertPoint:CGPointMake(CGRectGetMidX(chip.frame), CGRectGetMaxY(chip.frame)) toView:[self dialogHost]];
+    NSArray *titles = [NSArray arrayWithObjects:YZT(@"Переименовать"), YZT(@"Удалить каталог"), nil];
+    NSArray *icons = [NSArray arrayWithObjects:[self icon:YZIconBrush], [self icon:YZIconDelete], nil];
+    [self showMenuTitles:titles icons:icons anchor:anchor handler:^(NSInteger index) {
+        if (index == 0)
+            [self askRenameCatalog:folder];
+        else if (index == 1)
+            [self askRemoveCatalog:folder];
+    }];
+}
+
+// a catalog of a name, for the new one or the renamed one. script is the id to put into a new catalog at once
+- (void)askNewCatalogForScript:(NSString *)identifier {
+    NSString *script = [[identifier copy] autorelease];
+    YZDialog *dialog = [YZDialog dialogWithTitle:YZT(@"Новый каталог") message:YZT(@"Название каталога") cancelTitle:YZT(@"Отмена") confirmTitle:YZT(@"Создать")
+                                     destructive:NO handler:^(NSInteger index, NSArray *texts) {
+        if (index != 1 || ![texts count])
+            return;
+        NSString *name = [YZScriptFolders cleanName:[texts objectAtIndex:0]];
+        NSString *problem = [YZScriptFolders create:name];
+        if (!problem && script)
+            problem = [YZScriptFolders assignScript:script to:name];
+        [self reload];
+        if (problem)
+            [self showProblem:problem];
+    }];
+    [dialog setFieldPlaceholders:[NSArray arrayWithObject:YZT(@"Например, Для YouTube")] secureIndex:-1];
+    [dialog showInView:[self dialogHost]];
+}
+
+- (void)askRenameCatalog:(NSString *)folder {
+    YZDialog *dialog = [YZDialog dialogWithTitle:YZT(@"Переименовать каталог") message:YZT(@"Название каталога") cancelTitle:YZT(@"Отмена") confirmTitle:YZT(@"Готово")
+                                     destructive:NO handler:^(NSInteger index, NSArray *texts) {
+        if (index != 1 || ![texts count])
+            return;
+        NSString *name = [YZScriptFolders cleanName:[texts objectAtIndex:0]];
+        NSString *problem = [YZScriptFolders rename:folder to:name];
+        if (!problem && [_filter isEqualToString:folder]) {
+            [_filter release];
+            _filter = [name copy];
+        }
+        [self reload];
+        if (problem)
+            [self showProblem:problem];
+    }];
+    [dialog setFieldPlaceholders:[NSArray arrayWithObject:YZT(@"Название")] secureIndex:-1];
+    [dialog setFieldTexts:[NSArray arrayWithObject:folder]];
+    [dialog showInView:[self dialogHost]];
+}
+
+- (void)askRemoveCatalog:(NSString *)folder {
+    YZDialog *dialog = [YZDialog dialogWithTitle:YZT(@"Удалить каталог?") message:YZT(@"Скрипты из него не удалятся, они вернутся в общий список")
+                                     cancelTitle:YZT(@"Отмена") confirmTitle:YZT(@"Удалить") destructive:YES handler:^(NSInteger index, NSArray *texts) {
+        (void)texts;
+        if (index != 1)
+            return;
+        NSString *problem = [YZScriptFolders remove:folder];
+        if ([_filter isEqualToString:folder]) {
+            [_filter release];
+            _filter = nil;
+        }
+        [self reload];
+        if (problem)
+            [self showProblem:problem];
+    }];
+    [dialog showInView:[self dialogHost]];
+}
+
+- (void)askMoveScript:(NSString *)identifier anchor:(CGPoint)anchor {
+    NSString *script = [[identifier copy] autorelease];
+    NSString *current = [YZScriptFolders folderOfScript:script];
+    NSArray *names = [YZScriptFolders names];
+    NSMutableArray *titles = [NSMutableArray array], *icons = [NSMutableArray array];
+    for (NSString *name in names) {
+        [titles addObject:name];
+        [icons addObject:[self icon:[name isEqualToString:current] ? YZIconCheck : YZIconBookmarks]];
+    }
+    if (current) {
+        [titles addObject:YZT(@"Убрать из каталога")];
+        [icons addObject:[self icon:YZIconClose]];
+    }
+    [titles addObject:YZT(@"Новый каталог…")];
+    [icons addObject:[self icon:YZIconPlus]];
+    NSInteger count = (NSInteger)[names count];
+    [self showMenuTitles:titles icons:icons anchor:anchor handler:^(NSInteger index) {
+        if (index < 0)
+            return;
+        if (index < count) {
+            NSString *problem = [YZScriptFolders assignScript:script to:[names objectAtIndex:(NSUInteger)index]];
+            [self reload];
+            if (problem)
+                [self showProblem:problem];
+        } else if (current && index == count) {
+            NSString *problem = [YZScriptFolders assignScript:script to:nil];
+            [self reload];
+            if (problem)
+                [self showProblem:problem];
+        } else {
+            [self askNewCatalogForScript:script];
+        }
+    }];
+}
+
+- (void)showDetailsOfItem:(const yozora_userscript_item *)item {
+    NSMutableString *text = [NSMutableString string];
+    if (item->description[0])
+        [text appendFormat:@"%@\n\n", [NSString stringWithUTF8String:item->description]];
+    [text appendFormat:YZT(@"Правил для адресов: %d"), item->rule_count];
+    if (item->unsupported)
+        [text appendFormat:@"\n%@ %d", YZT(@"Не будет работать (права GM_*, @require, @resource, регулярные выражения):"), item->unsupported];
+    [text appendFormat:@"\n%@", item->grant_none ? YZT(@"Работает в мире страницы, без GM_*") : YZT(@"Работает в своём мире, с GM_*")];
+    NSString *folder = [YZScriptFolders folderOfScript:[NSString stringWithUTF8String:item->id]];
+    if (folder)
+        [text appendFormat:@"\n%@ %@", YZT(@"Каталог:"), folder];
+    YZDialog *dialog = [YZDialog dialogWithTitle:[NSString stringWithUTF8String:item->name] message:text cancelTitle:nil confirmTitle:YZT(@"Готово") destructive:NO handler:nil];
+    [dialog showInView:[self dialogHost]];
+}
+
+- (void)copySourceOfScript:(NSString *)identifier {
+    size_t length = 0;
+    char *source = yozora_userscripts_read([self directory], [identifier UTF8String], &length);
+    NSString *text = source ? [[[NSString alloc] initWithBytes:source length:length encoding:NSUTF8StringEncoding] autorelease] : nil;
+    free(source);
+    if (!text) {
+        [self showProblem:YZT(@"Скрипт не удалось прочитать")];
+        return;
+    }
+    [UIPasteboard generalPasteboard].string = text;
+    YZDialog *dialog = [YZDialog dialogWithTitle:YZT(@"Код скопирован") message:YZT(@"Весь скрипт в буфере обмена") cancelTitle:nil confirmTitle:YZT(@"Готово") destructive:NO handler:nil];
+    [dialog showInView:[self dialogHost]];
+}
+
+- (void)setScript:(NSString *)identifier enabled:(BOOL)enabled {
+    yozora_userscript_status status = yozora_userscripts_set_enabled([self directory], [identifier UTF8String], enabled ? 1 : 0);
+    if (status != YOZORA_USERSCRIPT_OK) {
+        NSLog(@"yozora: the user script %@ could not be switched (%d)", identifier, (int)status);
+        [self showProblem:YZUserscriptProblem(status)];
+    }
+    yozora_userscripts_reload();
+}
+
+- (void)removeScript:(NSString *)identifier {
+    yozora_userscript_status status = yozora_userscripts_remove([self directory], [identifier UTF8String]);
+    if (status != YOZORA_USERSCRIPT_OK && status != YOZORA_USERSCRIPT_MISSING) {
+        NSLog(@"yozora: the user script %@ could not be removed (%d)", identifier, (int)status);
+        [self showProblem:YZUserscriptProblem(status)];
+    }
+    yozora_userscripts_reload();
+    [self reload];
+}
+
+- (void)askRemoveScript:(NSString *)identifier name:(NSString *)name {
+    NSString *script = [[identifier copy] autorelease];
+    YZDialog *dialog = [YZDialog dialogWithTitle:YZT(@"Удалить скрипт?") message:name cancelTitle:YZT(@"Отмена") confirmTitle:YZT(@"Удалить") destructive:YES
+                                         handler:^(NSInteger index, NSArray *texts) {
+        (void)texts;
+        if (index == 1)
+            [self removeScript:script];
+    }];
+    [dialog showInView:[self dialogHost]];
+}
+
+// the menu of a script opens from the row that was tapped
+- (void)showMenuForRow:(NSInteger)row {
+    const yozora_userscript_item *item = [self itemAtRow:row];
+    if (!item)
+        return;
+    NSString *identifier = [NSString stringWithUTF8String:item->id];
+    NSString *name = [NSString stringWithUTF8String:item->name];
+    BOOL enabled = item->enabled != 0;
+    NSMutableArray *titles = [NSMutableArray arrayWithObjects:enabled ? YZT(@"Выключить") : YZT(@"Включить"), YZT(@"Подробнее"), YZT(@"В каталог"), YZT(@"Копировать код"), YZT(@"Удалить"), nil];
+    NSArray *icons = [NSArray arrayWithObjects:[self icon:enabled ? YZIconPause : YZIconPlay], [self icon:YZIconInfo], [self icon:YZIconBookmarks], [self icon:YZIconCopy], [self icon:YZIconDelete], nil];
+    CGRect rect = [_table rectForRowAtIndexPath:[NSIndexPath indexPathForRow:row inSection:0]];
+    CGPoint anchor = [_table convertPoint:CGPointMake(CGRectGetMaxX(rect) - 40, CGRectGetMidY(rect)) toView:[self dialogHost]];
+    [self showMenuTitles:titles icons:icons anchor:anchor handler:^(NSInteger index) {
+        switch (index) {
+        case 0:
+            [self setScript:identifier enabled:!enabled];
+            [self reload];
+            break;
+        case 1: {
+            for (int i = 0; i < _count; ++i) {
+                if (strcmp(_items[i].id, [identifier UTF8String]) == 0) {
+                    [self showDetailsOfItem:&_items[i]];
+                    break;
+                }
+            }
+            break;
+        }
+        case 2:
+            [self askMoveScript:identifier anchor:anchor];
+            break;
+        case 3:
+            [self copySourceOfScript:identifier];
+            break;
+        case 4:
+            [self askRemoveScript:identifier name:name];
+            break;
+        default:
+            break;
+        }
+    }];
+}
+
+#pragma mark install
+
 // the install is asked and answered over this screen, which may be gone by then: it is kept until the answer comes
 - (void)finishedInstall:(BOOL)installed problem:(NSString *)problem {
     if (problem)
         [self showProblem:problem];
     [self reload];
-    (void)installed;
+    // a script that arrived while a catalog is open goes into it
+    if (installed && _filter && _before) {
+        NSString *problemOfCatalog = nil;
+        for (int i = 0; i < _count; ++i) {
+            NSString *identifier = [NSString stringWithUTF8String:_items[i].id];
+            if (![_before containsObject:identifier])
+                problemOfCatalog = [YZScriptFolders assignScript:identifier to:_filter];
+        }
+        [self reload];
+        if (problemOfCatalog)
+            [self showProblem:problemOfCatalog];
+    }
+    [_before release];
+    _before = nil;
     [self release];
 }
 
+- (void)rememberLibrary {
+    NSMutableSet *ids = [NSMutableSet set];
+    for (int i = 0; i < _count; ++i)
+        [ids addObject:[NSString stringWithUTF8String:_items[i].id]];
+    [_before release];
+    _before = [ids retain];
+}
+
 - (void)installFromAddress:(NSString *)address {
+    [self rememberLibrary];
     [self retain];
     [YZUserscriptInstaller installFromAddress:address inView:[self dialogHost] done:^(BOOL installed, NSString *name, NSString *problem) {
         (void)name;
@@ -385,7 +1027,40 @@ static const CGFloat YZScriptTextLeft = 78;
     }];
 }
 
-- (void)addPressed {
+- (void)installSource:(NSString *)source {
+    [self rememberLibrary];
+    [self retain];
+    [YZUserscriptInstaller installFromSource:source inView:[self dialogHost] done:^(BOOL installed, NSString *name, NSString *problem) {
+        (void)name;
+        [self finishedInstall:installed problem:problem];
+    }];
+}
+
+// the clipboard is read when the key is pressed, not before: from ios 14 every read of it is shown to the person
+- (void)installFromClipboard {
+    NSString *text = [[UIPasteboard generalPasteboard] string];
+    if (![text length] || [text rangeOfString:@"==UserScript=="].location == NSNotFound) {
+        [self showProblem:YZT(@"В буфере обмена нет пользовательского скрипта")];
+        return;
+    }
+    [self installSource:text];
+}
+
+- (void)uploadPressed {
+    if (_picking)
+        return;
+    NSArray *titles = [NSArray arrayWithObjects:YZT(@"Из файла"), YZT(@"По адресу"), nil];
+    NSArray *icons = [NSArray arrayWithObjects:[self icon:YZIconArrowUp], [self icon:YZIconLink], nil];
+    CGPoint anchor = [_bar convertPoint:CGPointMake(CGRectGetMidX(_upload.frame), CGRectGetMaxY(_upload.frame)) toView:[self dialogHost]];
+    [self showMenuTitles:titles icons:icons anchor:anchor handler:^(NSInteger index) {
+        if (index == 0)
+            [self addFromFile];
+        else if (index == 1)
+            [self addFromAddress];
+    }];
+}
+
+- (void)addFromAddress {
     YZUserscriptsController *me = self;
     YZDialog *dialog = [YZDialog dialogWithTitle:YZT(@"Добавить скрипт") message:YZT(@"Адрес файла .user.js")
                                      cancelTitle:YZT(@"Отмена") confirmTitle:YZT(@"Загрузить") destructive:NO handler:^(NSInteger index, NSArray *texts) {
@@ -400,18 +1075,95 @@ static const CGFloat YZScriptTextLeft = 78;
     [dialog showInView:[self dialogHost]];
 }
 
-// the clipboard is read when the row is tapped, not before: from ios 14 every read of it is shown to the person
-- (void)installFromClipboard {
-    NSString *text = [[UIPasteboard generalPasteboard] string];
-    if (![text length] || [text rangeOfString:@"==UserScript=="].location == NSNotFound) {
-        [self showProblem:YZT(@"В буфере обмена нет пользовательского скрипта")];
+// a file of the picker becomes the text of a script, anything that is not UTF-8 or is too big is told to the person
+- (void)takeFileAtPath:(NSString *)path {
+    NSDictionary *attributes = [[NSFileManager defaultManager] attributesOfItemAtPath:path error:NULL];
+    if ([[attributes objectForKey:NSFileSize] unsignedLongLongValue] > YZUserscriptDownloadLimit) {
+        [self showProblem:YZUserscriptProblem(YOZORA_USERSCRIPT_TOO_LARGE)];
         return;
     }
-    [self retain];
-    [YZUserscriptInstaller installFromSource:text inView:[self dialogHost] done:^(BOOL installed, NSString *name, NSString *problem) {
-        (void)name;
-        [self finishedInstall:installed problem:problem];
-    }];
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    if (!data) {
+        [self showProblem:YZT(@"Файл не удалось прочитать")];
+        return;
+    }
+    NSString *source = [[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] autorelease];
+    if (!source) {
+        [self showProblem:YZT(@"Файл не в кодировке UTF-8")];
+        return;
+    }
+    [self installSource:source];
+}
+
+// ios before 8 has no system picker: the sheet of the app lists the downloads folder (a script fetched by a page lands there), the storage of the
+// device where the process may read it, and the system picker where there is one
+- (void)pickFromSheet {
+    NSString *accept = @".js";
+    if (![YZFilePicker hasSourceForAccept:accept]) {
+        [self showProblem:YZT(@"Выбирать нечего: скачайте файл .user.js в Yozora, он появится в «Загрузках», или вставьте скрипт из буфера обмена")];
+        return;
+    }
+    _picking = YES;
+    __block YZUserscriptsController *me = self;
+    YZFilePicker *picker = [[[YZFilePicker alloc] initWithHost:self accept:accept multiple:NO bottomInset:0 completion:^(NSArray *paths) {
+        me->_picking = NO;
+        if ([paths count])
+            [me takeFileAtPath:[paths objectAtIndex:0]];
+    }] autorelease];
+    [picker present];
+}
+
+// UIDocumentPickerViewController came with ios 8, looked up at run time, the armv7 sdk has none
+- (void)addFromFile {
+    if (_picking)
+        return;
+    Class pickerClass = NSClassFromString(@"UIDocumentPickerViewController");
+    SEL initializer = NSSelectorFromString(@"initWithDocumentTypes:inMode:");
+    id picker = [pickerClass alloc];
+    if (!pickerClass || ![picker respondsToSelector:initializer]) {
+        [picker release];
+        [self pickFromSheet];
+        return;
+    }
+    // the import mode copies the file into the app, so it can be read after the picker is gone. ios 10 throws from the initializer when the app
+    // has no iCloud entitlement, the sheet of the app takes over then
+    id made = nil;
+    @try {
+        made = ((id (*)(id, SEL, NSArray *, NSInteger))(void *)objc_msgSend)(picker, initializer, [NSArray arrayWithObject:@"public.item"], 0);
+    } @catch (NSException *exception) {
+        NSLog(@"yozora: the document picker refused to start: %@: %@", [exception name], [exception reason]);
+        [self pickFromSheet];
+        return;
+    }
+    picker = made;
+    [picker setValue:self forKey:@"delegate"];
+    _picking = YES;
+    [self presentViewController:[picker autorelease] animated:YES completion:nil];
+}
+
+- (void)documentPicker:(id)picker didPickDocumentsAtURLs:(NSArray *)urls {
+    (void)picker;
+    _picking = NO;
+    NSURL *url = [urls count] ? [urls objectAtIndex:0] : nil;
+    // the picker closes itself, and a card shown while it is leaving would end up under it
+    [self performSelector:@selector(takePickedPath:) withObject:[url isFileURL] ? [url path] : (id)[NSNull null] afterDelay:0.4];
+}
+
+- (void)takePickedPath:(id)path {
+    if ([path isKindOfClass:[NSString class]])
+        [self takeFileAtPath:path];
+    else
+        [self showProblem:YZT(@"Файл не удалось прочитать")];
+}
+
+// the single selection of ios 8 to 10
+- (void)documentPicker:(id)picker didPickDocumentAtURL:(NSURL *)url {
+    [self documentPicker:picker didPickDocumentsAtURLs:url ? [NSArray arrayWithObject:url] : nil];
+}
+
+- (void)documentPickerWasCancelled:(id)picker {
+    (void)picker;
+    _picking = NO;
 }
 
 #pragma mark table
@@ -419,25 +1171,32 @@ static const CGFloat YZScriptTextLeft = 78;
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
     (void)table;
     (void)section;
-    return 1 + _count;
+    return (NSInteger)[_rows count];
 }
 
 - (void)toggled:(UISwitch *)toggle {
-    NSInteger index = toggle.tag;
-    if (index < 0 || index >= _count)
+    NSInteger row = toggle.tag;
+    const yozora_userscript_item *item = [self itemAtRow:row];
+    if (!item)
         return;
-    yozora_userscript_status status = yozora_userscripts_set_enabled([self directory], _items[index].id, toggle.on ? 1 : 0);
+    NSString *identifier = [NSString stringWithUTF8String:item->id];
+    yozora_userscript_status status = yozora_userscripts_set_enabled([self directory], item->id, toggle.on ? 1 : 0);
     if (status != YOZORA_USERSCRIPT_OK) {
-        NSLog(@"yozora: the user script %s could not be switched (%d)", _items[index].id, (int)status);
+        NSLog(@"yozora: the user script %@ could not be switched (%d)", identifier, (int)status);
         [self showProblem:YZUserscriptProblem(status)];
         [self reload];
         return;
     }
-    _items[index].enabled = toggle.on ? 1 : 0;
+    _items[[[_rows objectAtIndex:(NSUInteger)row] intValue]].enabled = toggle.on ? 1 : 0;
     yozora_userscripts_reload();
-    // the line over the list and the look of the row follow the switch
-    self.tableView.tableHeaderView = [self headerForWidth:self.tableView.bounds.size.width];
-    [self.tableView reloadRowsAtIndexPaths:[NSArray arrayWithObject:[NSIndexPath indexPathForRow:index + 1 inSection:0]] withRowAnimation:UITableViewRowAnimationNone];
+    [self updateHeader];
+    // the tile and the name follow the switch with a fade instead of a jump
+    YZScriptCell *cell = (YZScriptCell *)[_table cellForRowAtIndexPath:[NSIndexPath indexPathForRow:row inSection:0]];
+    BOOL enabled = toggle.on;
+    [UIView animateWithDuration:0.2 animations:^{
+        cell->letter.alpha = enabled ? 1 : 0.4f;
+        cell.textLabel.textColor = enabled ? [YZTheme textColor] : [YZTheme subtleTextColor];
+    }];
 }
 
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
@@ -447,30 +1206,15 @@ static const CGFloat YZScriptTextLeft = 78;
         cell = [[[YZScriptCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:identifier] autorelease];
         [cell->toggle addTarget:self action:@selector(toggled:) forControlEvents:UIControlEventValueChanged];
     }
-    cell.backgroundColor = [YZTheme surfaceColor];
+    cell.backgroundColor = [UIColor clearColor];
     cell.textLabel.backgroundColor = [UIColor clearColor];
     cell.detailTextLabel.backgroundColor = [UIColor clearColor];
     cell.detailTextLabel.textColor = [YZTheme subtleTextColor];
     cell->line.backgroundColor = [YZTheme separatorColor];
-    if (path.row == 0) {
-        cell.selectionStyle = UITableViewCellSelectionStyleBlue;
-        [YZTheme styleSelectionOfCell:cell];
-        cell->letter.text = nil;
-        cell->letter.backgroundColor = [YZTheme accentColor];
-        cell->letter.alpha = 1;
-        cell->glyph.image = [YZTheme icon:YZIconDownload size:24 color:[UIColor whiteColor]];
-        cell->glyph.hidden = NO;
-        cell->toggle.hidden = YES;
-        cell.textLabel.text = YZT(@"Установить из буфера обмена");
-        cell.textLabel.textColor = [YZTheme accentColor];
-        cell.detailTextLabel.text = YZT(@"Скрипт, скопированный целиком");
-        [cell setNeedsLayout];
+    const yozora_userscript_item *item = [self itemAtRow:path.row];
+    if (!item)
         return cell;
-    }
-    cell.selectionStyle = UITableViewCellSelectionStyleNone;
-    const yozora_userscript_item *item = &_items[path.row - 1];
     NSString *name = [NSString stringWithUTF8String:item->name];
-    cell->glyph.hidden = YES;
     cell->letter.text = [[name substringToIndex:MIN((NSUInteger)1, [name length])] uppercaseString];
     cell->letter.backgroundColor = [YZTheme tileColorForHost:name];
     // a script that is off is dimmed, the switch alone would be easy to miss
@@ -478,49 +1222,39 @@ static const CGFloat YZScriptTextLeft = 78;
     cell->letter.alpha = enabled ? 1 : 0.4f;
     cell.textLabel.textColor = enabled ? [YZTheme textColor] : [YZTheme subtleTextColor];
     cell.textLabel.text = item->version[0] ? [NSString stringWithFormat:@"%@  %s", name, item->version] : name;
-    NSString *description = item->description[0] ? [NSString stringWithUTF8String:item->description] : @"";
-    cell.detailTextLabel.text = description.length ? description : [NSString stringWithFormat:YZT(@"Правил для адресов: %d"), item->rule_count];
-    cell->toggle.hidden = NO;
-    cell->toggle.tag = path.row - 1;
+    NSString *description = item->description[0] ? [NSString stringWithUTF8String:item->description] : [NSString stringWithFormat:YZT(@"Правил для адресов: %d"), item->rule_count];
+    // the full list names the catalog of a script, a catalog's own list does not repeat it
+    NSString *folder = _filter ? nil : [YZScriptFolders folderOfScript:[NSString stringWithUTF8String:item->id]];
+    cell.detailTextLabel.text = folder ? [NSString stringWithFormat:@"%@ · %@", folder, description] : description;
+    cell->toggle.tag = path.row;
     cell->toggle.on = enabled;
     [cell setNeedsLayout];
     return cell;
 }
 
+- (void)tableView:(UITableView *)table willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)path {
+    (void)table;
+    if (_animateRows)
+        YZMotionAnimateEnter(cell.contentView, CGAffineTransformMakeTranslation(0, 18), 0, YOZORA_MOTION_ENTER, MIN((NSTimeInterval)path.row, 8) * 0.035);
+}
+
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
     [table deselectRowAtIndexPath:path animated:YES];
-    if (path.row == 0) {
-        [self installFromClipboard];
-        return;
-    }
-    const yozora_userscript_item *item = &_items[path.row - 1];
-    NSMutableString *text = [NSMutableString string];
-    if (item->description[0])
-        [text appendFormat:@"%@\n\n", [NSString stringWithUTF8String:item->description]];
-    [text appendFormat:YZT(@"Правил для адресов: %d"), item->rule_count];
-    if (item->unsupported)
-        [text appendFormat:@"\n%@ %d", YZT(@"Не будет работать (права GM_*, @require, @resource, регулярные выражения):"), item->unsupported];
-    [text appendFormat:@"\n%@", item->grant_none ? YZT(@"Работает в мире страницы, без GM_*") : YZT(@"Работает в своём мире, с GM_*")];
-    YZDialog *dialog = [YZDialog dialogWithTitle:[NSString stringWithUTF8String:item->name] message:text cancelTitle:nil confirmTitle:YZT(@"Готово") destructive:NO handler:nil];
-    [dialog showInView:[self dialogHost]];
+    [self showMenuForRow:path.row];
 }
 
 - (BOOL)tableView:(UITableView *)table canEditRowAtIndexPath:(NSIndexPath *)path {
     (void)table;
-    return path.row > 0;
+    (void)path;
+    return YES;
 }
 
 - (void)tableView:(UITableView *)table commitEditingStyle:(UITableViewCellEditingStyle)style forRowAtIndexPath:(NSIndexPath *)path {
     (void)table;
-    if (style != UITableViewCellEditingStyleDelete || path.row < 1 || path.row > _count)
+    const yozora_userscript_item *item = [self itemAtRow:path.row];
+    if (style != UITableViewCellEditingStyleDelete || !item)
         return;
-    yozora_userscript_status status = yozora_userscripts_remove([self directory], _items[path.row - 1].id);
-    if (status != YOZORA_USERSCRIPT_OK && status != YOZORA_USERSCRIPT_MISSING) {
-        NSLog(@"yozora: the user script %s could not be removed (%d)", _items[path.row - 1].id, (int)status);
-        [self showProblem:YZUserscriptProblem(status)];
-    }
-    yozora_userscripts_reload();
-    [self reload];
+    [self removeScript:[NSString stringWithUTF8String:item->id]];
 }
 
 - (NSString *)tableView:(UITableView *)table titleForDeleteConfirmationButtonForRowAtIndexPath:(NSIndexPath *)path {

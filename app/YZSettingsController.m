@@ -1580,33 +1580,6 @@ static NSArray *YZEngineTints(void) {
     return label[0] ? [NSString stringWithUTF8String:label] : YZT(@"Системный");
 }
 
-// how many scripts are in the library and how many are on, counted when the screen is drawn (the list is short and the files are small)
-- (NSString *)userscriptsSummary {
-    static NSString *cached;
-    static CFAbsoluteTime cachedAt;
-    if (cached && CFAbsoluteTimeGetCurrent() - cachedAt < 1.0)
-        return cached;
-    NSString *result = [self readUserscriptsSummary];
-    [cached release];
-    cached = [result copy];
-    cachedAt = CFAbsoluteTimeGetCurrent();
-    return cached;
-}
-
-- (NSString *)readUserscriptsSummary {
-    yozora_userscript_item *items = malloc(sizeof(yozora_userscript_item) * YOZORA_USERSCRIPTS_MAX);
-    if (!items)
-        return YZT(@"Пользовательские скрипты в формате Tampermonkey");
-    int count = yozora_userscripts_list([[YZSettings userscriptsDirectory] fileSystemRepresentation], items, YOZORA_USERSCRIPTS_MAX);
-    int on = 0;
-    for (int i = 0; i < count; ++i)
-        on += items[i].enabled ? 1 : 0;
-    free(items);
-    if (count <= 0)
-        return YZT(@"Пользовательские скрипты в формате Tampermonkey");
-    return [NSString stringWithFormat:YZT(@"Включено %d из %d"), on, count];
-}
-
 - (NSString *)mascotName {
     return YZMascotTitle([YZSettings mascot]);
 }
@@ -1672,7 +1645,7 @@ static NSArray *YZEngineLogos(void) {
     case YZRowPasswords: return YZT(@"Пароли");
     case YZRowDns: return @"DNS";
     case YZRowUserAgent: return YZT(@"User agent");
-    case YZRowUserscripts: return YZT(@"Скрипты");
+    case YZRowUserscripts: return @"Tampermonkey";
     case YZRowCertificates: return YZT(@"Сертификаты");
     case YZRowBlockThirdPartyCookies: return YZT(@"Блокировать cookie сторонних сайтов");
     case YZRowSaveHistory: return YZT(@"Сохранять историю");
@@ -1721,7 +1694,7 @@ static NSArray *YZEngineLogos(void) {
     case YZRowPasswords: return YZT(@"Логины сайтов в связке ключей");
     case YZRowDns: return [self dnsName];
     case YZRowUserAgent: return [YZUserAgentNames() objectAtIndex:YZUserAgentChoice()];
-    case YZRowUserscripts: return [self userscriptsSummary];
+    case YZRowUserscripts: return YZT(@"Пользовательские скрипты");
     case YZRowCertificates: {
         NSUInteger count = [[YZCertificates entries] count];
         return count ? [NSString stringWithFormat:YZT(@"Свои корневые сертификаты: %lu"), (unsigned long)count] : YZT(@"Свои корневые сертификаты для сайтов и сетей");

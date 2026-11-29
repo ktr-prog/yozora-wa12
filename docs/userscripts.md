@@ -5,7 +5,9 @@ yozora runs user scripts in the format of Tampermonkey and Greasemonkey (`.user.
 ## using it
 
 - a link to a `.user.js` file stops at the core, and the interface asks whether to install the script (name, version, number of address rules, what will not work). the page does not open the file as text
-- settings > Privacy and security > Scripts: a list with a switch for each script, swipe to delete, Add (the address of a `.user.js` file), and a row that installs a script copied to the clipboard (the clipboard is read when the row is tapped, not before)
+- settings > Privacy and security > Tampermonkey: a card with the logo, an accent key that installs the script on the clipboard (read when the key is pressed, not before) and a key that loads one from a file (the files app on ios 8 and newer, the downloads folder through the sheet of the app before that) or from the address of a `.user.js` file
+- catalogs: chips under the header ("All", the catalogs of the person, "Catalog" makes one). a second tap on the open catalog renames or deletes it. a script installed while a catalog is open goes into it. the catalogs are names and a script to name map in `Library/YozoraScripts.folders.plist`, beside the library and not in it. deleting a catalog keeps its scripts
+- a tap on a script opens its menu: turn on or off, details, move to a catalog, copy the code, delete. the switch on the row and a swipe to delete work too
 - the library is `Library/YozoraScripts`, at most 64 scripts of 1 MiB. the same `@name` and `@namespace` give the same script, installing again replaces it and keeps its switch and its values
 - scripts run in private tabs too
 

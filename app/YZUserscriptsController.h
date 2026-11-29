@@ -1,12 +1,34 @@
+#import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
+#import "YZControls.h"
 #include "yozora_userscript.h"
 
-/* the user scripts of the Tampermonkey format: a list with a switch for each and swipe to delete, an add button that asks for the address of a
-   .user.js file, a row that installs a script copied to the clipboard. a change goes to the core at once (yozora_userscripts_reload) */
-@interface YZUserscriptsController : UITableViewController {
+/* the user scripts of the Tampermonkey format. a card under a bar with the logo, a key that installs the script on the clipboard (the accent one)
+   and a key that loads one from a file or an address, then the catalogs of the person as chips and the scripts of the open catalog with a switch
+   each. a tap on a script opens its menu (switch, details, catalog, copy the code, delete). a change goes to the core at once
+   (yozora_userscripts_reload) */
+@interface YZUserscriptsController : UIViewController <UITableViewDataSource, UITableViewDelegate> {
     yozora_userscript_item *_items;
     int _count;
-    BOOL _clipboardHasScript;
+    /* indexes into _items of the scripts the open catalog shows */
+    NSMutableArray *_rows;
+    /* the open catalog, nil for all scripts */
+    NSString *_filter;
+    /* the ids that were in the library before an install, to find the script it added */
+    NSSet *_before;
+    UIView *_card;
+    UIView *_bar;
+    UIImageView *_logo;
+    UILabel *_titleLabel;
+    UILabel *_subtitleLabel;
+    UIButton *_paste;
+    UIButton *_upload;
+    UIScrollView *_chips;
+    UITableView *_table;
+    UILabel *_emptyLabel;
+    YZBarFill *_fill;
+    BOOL _picking;
+    BOOL _animateRows;
 }
 @end
 
