@@ -1,0 +1,138 @@
+# the ipa of the whatsapp fork, built on a github runner: meow and its theos toolchain and sdks (ios 6.1 for armv7, the
+# patched 16.5 for arm64), a current llvm for the engine, then `meow build wa-ipa-arm64`. the dependency and webcore
+# trees are cached, and saved even when a run fails, so a run that stops halfway goes on from there the next time
+name: wa-ipa
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [whatsapp-ios12]
+    paths-ignore: ["docs/**", "**.md"]
+
+concurrency:
+  group: wa-ipa-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ipa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      MEOW_TOOLS: ${{ github.workspace }}/../meow-tools
+      MEOW_CACHE_DIR: ${{ github.workspace }}/../meow-cache
+      YOZORA_CORE_JOBS: "4"
+      YOZORA_FETCH_JOBS: "4"
+      LLVM_VERSION: "23"
+    steps:
+      - name: room on the disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          sudo docker image prune --all --force || true
+          df -h /
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: host packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build ruby perl gperf libsqlite3-dev libicu-dev \
+            pkg-config zip unzip xz-utils patch rsync file
+          wget -q https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          # the engine is built with clang 23 upstream; the newest the archive has when 23 is not there
+          sudo ./llvm.sh "${LLVM_VERSION}" all || { LLVM_VERSION=22; sudo ./llvm.sh 22 all; }
+          v="$(ls /usr/bin/clang-[0-9]* | sed 's/.*clang-//' | sort -n | tail -1)"
+          for tool in clang clang++ llvm-ar llvm-ranlib llvm-nm llvm-strip ld.lld; do
+            sudo ln -sf "/usr/bin/${tool}-${v}" "/usr/local/bin/${tool}"
+          done
+          clang --version
+          cmake --version
+
+      - name: rust for meow
+        run: |
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: meow tools cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ github.workspace }}/../meow-tools
+            ~/.cargo/bin/meow
+          key: meow-tools-v1
+
+      - name: meow
+        run: |
+          if ! command -v meow >/dev/null; then
+            git clone --depth 1 https://github.com/sqmrak/meow "$RUNNER_TEMP/meow"
+            cargo install --locked --path "$RUNNER_TEMP/meow"
+          fi
+          meow setup toolchain headers sdks
+          meow doctor || true
+
+      - name: restore the build trees
+        id: trees
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/core
+            build/sources
+            build/arm64
+            build/armv7
+            ${{ github.workspace }}/../meow-cache
+          key: wa-trees-${{ hashFiles('core/*.json', 'core/patches/*', 'scripts/*') }}-${{ github.run_id }}
+          restore-keys: |
+            wa-trees-${{ hashFiles('core/*.json', 'core/patches/*', 'scripts/*') }}-
+            wa-trees-
+
+      - name: the sdks for the engine scripts
+        run: |
+          set -e
+          sdks="$MEOW_TOOLS/theos/sdks"
+          v7="$MEOW_TOOLS/sdks-armv7/iPhoneOS6.1.sdk"
+          [ -d "$v7" ] || v7="$sdks/iPhoneOS6.1.sdk"
+          v64="$sdks/iPhoneOS16.5.sdk"
+          ls -d "$v7" "$v64"
+          echo "YOZORA_SDK_V7=$v7" >> "$GITHUB_ENV"
+          echo "YOZORA_SDK_V64=$v64" >> "$GITHUB_ENV"
+          echo "YOZORA_CRT_V7=$v7/usr/lib/crt1.3.1.o" >> "$GITHUB_ENV"
+          tc="$MEOW_TOOLS/theos/toolchain/linux/iphone/bin"
+          echo "YOZORA_TC=$tc" >> "$GITHUB_ENV"
+          echo "MEOW_TC=$tc" >> "$GITHUB_ENV"
+
+      - name: host tests of the fork
+        run: |
+          node tests/test_wa_bridge.js
+          python3 -B tests/test_bundle_inputs.py
+
+      - name: build the ipa
+        run: meow build wa-ipa-arm64 -j 4
+
+      - name: save the build trees
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/core
+            build/sources
+            build/arm64
+            build/armv7
+            ${{ github.workspace }}/../meow-cache
+          key: wa-trees-${{ hashFiles('core/*.json', 'core/patches/*', 'scripts/*') }}-${{ github.run_id }}
+
+      - name: logs of a failed step
+        if: failure()
+        run: |
+          find build -name '*.log' -newer meow.toml -size -5M 2>/dev/null | head -50 | while read -r f; do echo "== $f"; tail -60 "$f"; done
+          df -h /
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: YozoraWA-arm64
+          path: build/ipa/YozoraWA-arm64.ipa
+          if-no-files-found: error
