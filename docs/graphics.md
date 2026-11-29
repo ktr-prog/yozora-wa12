@@ -7,7 +7,7 @@
 3. the raster thread (`YozoraRaster.cpp`) paints tiles from it, reuses tiles that did not change and clips a partial repaint to separate damage rectangles
 4. the interface consumes the scene (`YZSceneView.m`) as a tree of native core animation layers
 
-on arm64 from ios 11, helpers record ganesh deferred display lists. one serial queue plays them into bgra metal textures backed by iosurface. a compute pass reduces tile alpha to two flags for empty and opaque tiles. the interface receives the surface after completion and assigns it to the tile layer. damage can borrow the previous tile as a texture. snapshots read finished surfaces on demand.
+metal raster is off by default and can be enabled in developer settings on arm64 from ios 11. helpers record ganesh deferred display lists, and one serial queue plays them into bgra metal textures backed by iosurface. after the gpu finishes each tile, the cpu scans its alpha for empty and opaque tiles. the interface receives the surface after completion and assigns it to the tile layer. damage can borrow the previous tile as a texture. snapshots read finished surfaces on demand.
 
 armv7, earlier arm64 systems and the host paint into cpu surfaces. the app closes the metal queue on entering the background. a tile that exceeds the texture budget or fails on metal is painted on the cpu.
 

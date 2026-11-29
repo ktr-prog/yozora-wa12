@@ -508,7 +508,7 @@ static NSString *const YZHomeGradientKey = @"YZHomeGradient";
         [defaults removeObjectForKey:@"YZHomeName"];
     [defaults synchronize];
 }
-+ (BOOL)metal { return [self boolForKey:YZMetalKey defaultValue:YES]; }
++ (BOOL)metal { return [self boolForKey:YZMetalKey defaultValue:NO]; }
 + (void)setMetal:(BOOL)enabled { [self storeBool:enabled forKey:YZMetalKey]; }
 + (BOOL)jitAnswered { return [[NSUserDefaults standardUserDefaults] objectForKey:YZJitKey] != nil; }
 
