@@ -164,11 +164,17 @@ def build(mode):
             run(["cmake", "--install", directory], ROOT, env)
 
         # zlib-ng in its zlib compatible form with NEON code for inflate, adler32, the window and string
-        # compare, picked at run time with sysctl hw.optional.neon, every ios phone with an armv7 slice has
-        # NEON. YOZORA_ZLIB=plain keeps zlib 1.3.2 on armv7
-        zlib_ng = arch == "armv7" and os.environ.get("YOZORA_ZLIB", "ng") != "plain"
+        # compare. armv7 picks it at run time with sysctl hw.optional.neon, every ios phone with an armv7
+        # slice has NEON, and arm64 always has it. the ARMv8 crc32 instructions stay off, the arm64 slice
+        # starts at the A7 and the check for them is not made. YOZORA_ZLIB=plain keeps zlib 1.3.2
+        zlib_ng = arch in ("armv7", "arm64") and os.environ.get("YOZORA_ZLIB", "ng") != "plain"
         if zlib_ng:
-            project("zlibng", ["-DZLIB_COMPAT=ON", "-DBUILD_TESTING=OFF", "-DWITH_GTEST=OFF", "-DWITH_ARMV8=OFF", "-DINSTALL_UTILS=OFF"])
+            # zlib-ng reads its architecture from CMAKE_OSX_ARCHITECTURES and knows aarch64, not arm64: with arm64 it takes the slice for
+            # 32 bit arm, tests its NEON code with -mfpu=neon, clang refuses that for arm64 and every function stays generic C. a native
+            # flag skips that test and picks the code at compile time from __ARM_NEON, which every arm64 target defines. the flag is the
+            # one WebCore uses for this slice
+            native = ["-DWITH_NATIVE_INSTRUCTIONS=ON", "-DNATIVE_ARCH_OVERRIDE=-mcpu=apple-a7"] if arch == "arm64" else []
+            project("zlibng", ["-DZLIB_COMPAT=ON", "-DBUILD_TESTING=OFF", "-DWITH_GTEST=OFF", "-DWITH_ARMV8=OFF", "-DINSTALL_UTILS=OFF", *native])
         else:
             project("zlib", ["-DZLIB_BUILD_SHARED=OFF", "-DZLIB_BUILD_TESTING=OFF"])
         # libpng reads and writes rows through NEON filters and expands palettes with NEON, on armv7 ios it
@@ -225,13 +231,18 @@ def build(mode):
             sdk_root = directory / "SDKs"
             sdk_root.mkdir(exist_ok=True)
             link = sdk_root / "iPhoneOS.sdk"
+            # a link left from before the tree moved points at a path that is gone, and clang then finds no headers
+            if link.is_symlink() and link.resolve() != sdk.resolve():
+                link.unlink()
             if not link.is_symlink():
                 link.symlink_to(sdk)
             openssl_env.update(CROSS_TOP=str(directory), CROSS_SDK="iPhoneOS.sdk", CROSS_COMPILE="")
         # armv7 runs OpenSSL's armv4 and NEON code for AES, ChaCha20, Poly1305, GHASH, SHA and the big number
         # multiply, picked at run time (armcap.c probes the cpu with SIGILL where the system gives no feature
-        # word). YOZORA_OPENSSL_ASM=0 keeps armv7 on the C code
-        asm = arch == "armv7" and os.environ.get("YOZORA_OPENSSL_ASM", "1") != "0"
+        # word). arm64 runs the armv8 code with the AES, PMULL, SHA1 and SHA256 instructions: armcap.c sets
+        # them without a probe on Apple aarch64, they exist from the A7 on. YOZORA_OPENSSL_ASM=0 keeps both
+        # slices on the C code
+        asm = arch in ("armv7", "arm64") and os.environ.get("YOZORA_OPENSSL_ASM", "1") != "0"
         options = [target, "no-shared", "no-dso", *([] if asm else ["no-asm"]), "no-tests", "no-engine", "no-module",
                    f"--prefix={prefix}", "--libdir=lib", "--openssldir=/etc/ssl"]
         if arch == "armv7":
@@ -239,7 +250,7 @@ def build(mode):
             options += ["-DBROKEN_CLANG_ATOMICS"]
         if wanted("openssl"):
             run(["perl", sources["openssl"] / "Configure", *options], directory, openssl_env)
-            if asm:
+            if asm and arch == "armv7":
                 # the files of the ios32 flavour are made first and mended before they are assembled
                 generated = re.findall(r"^(\S+\.S):", (directory / "Makefile").read_text(), re.M)
                 run(["make", f"-j{jobs}", *generated], directory, openssl_env)
