@@ -13,6 +13,7 @@
 #import "YZPasswords.h"
 #import "YZCompat.h"
 #import "YZSettings.h"
+#import "YZUserscriptsController.h"
 #import "YZSettingsController.h"
 #import "YZStrings.h"
 #import "YZTab.h"
@@ -156,6 +157,7 @@ static UIImage *YZThumbnailFromView(UIView *view) {
 - (void)openAddressText:(NSString *)text;
 - (void)showBanner:(NSString *)text;
 - (void)watchExternalLinks;
+- (void)watchUserscriptOffers;
 - (void)showError:(NSString *)text;
 - (void)showHome;
 - (void)setBottomBarShown:(BOOL)shown animated:(BOOL)animated;
@@ -1152,6 +1154,21 @@ static void YZOpenInOtherApp(NSURL *url, BOOL universalOnly, void (^done)(BOOL o
     [signIn release];
 }
 
+// a link to a .user.js file was stopped by the core: the person is asked whether to install the script, one question at a time
+- (void)watchUserscriptOffers {
+    if ([YZUserscriptInstaller busy])
+        return;
+    char text[YOZORA_URL_CAP];
+    if (!yozora_userscripts_take_offer(text, sizeof text))
+        return;
+    [YZUserscriptInstaller installFromAddress:[NSString stringWithUTF8String:text] inView:self.view done:^(BOOL installed, NSString *name, NSString *problem) {
+        if (installed)
+            [self showBanner:[NSString stringWithFormat:YZT(@"Скрипт «%@» установлен, он запустится при следующей загрузке страницы"), name]];
+        else if (problem)
+            [self showBanner:problem];
+    }];
+}
+
 - (void)watchExternalLinks {
     char text[YOZORA_URL_CAP];
     int universal = 0;
@@ -2119,6 +2136,7 @@ static const CGFloat YZTabStripHeight = 44;
     [self watchNotifications];
     [self watchPageControls];
     [self watchExternalLinks];
+    [self watchUserscriptOffers];
     [self watchLongPresses];
     [self updateFindState];
     [self watchDownloadsAt:link.timestamp];

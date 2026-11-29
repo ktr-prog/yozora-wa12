@@ -636,6 +636,13 @@ static NSString *YZAdblockRulesPath(void) {
     return changed;
 }
 
+
++ (NSString *)userscriptsDirectory {
+    NSArray *roots = NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES);
+    NSString *library = [roots count] ? [roots objectAtIndex:0] : [NSHomeDirectory() stringByAppendingPathComponent:@"Library"];
+    return [library stringByAppendingPathComponent:@"YozoraScripts"];
+}
+
 + (NSString *)userAgent {
     NSString *stored = [[NSUserDefaults standardUserDefaults] stringForKey:YZUserAgentKey];
     return [stored length] ? stored : nil;
@@ -709,6 +716,7 @@ static NSString *YZAdblockRulesPath(void) {
     YZStartWatchingNetwork();
     yozora_set_economy_raster([self economyRasterActive] ? 1 : 0);
     yozora_dns_set([[self dnsServer] UTF8String]);
+    yozora_userscripts_set_directory([[self userscriptsDirectory] fileSystemRepresentation]);
     // a stored text the core refuses (the defaults file was edited by hand) must not leave an older choice in force
     if (yozora_set_user_agent([[self userAgent] UTF8String]) != 0) {
         NSLog(@"yozora: the stored user agent was refused by the core, the one of the port is used");

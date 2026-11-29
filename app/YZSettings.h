@@ -193,6 +193,8 @@ enum { YZHomePartLogo, YZHomePartName, YZHomePartSearch, YZHomePartRecent };
 + (void)setDesktopSite:(BOOL)desktop;
 /* YES once after the mode changed, so the interface gives it to the core of the open tab and loads the page again */
 + (BOOL)takeDesktopSiteChange;
+/* the directory of the user scripts, Library/YozoraScripts of the app. the core is given it with every applyToCore */
++ (NSString *)userscriptsDirectory;
 /* the user agent the person chose, nil for the one of the port */
 + (NSString *)userAgent;
 /* stores a preset or a text typed by hand. an empty text goes back to the user agent of the port, a refused text changes nothing and

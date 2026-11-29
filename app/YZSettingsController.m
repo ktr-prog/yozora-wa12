@@ -13,6 +13,7 @@
 #endif
 #import "YZBackground.h"
 #import "YZDnsPopup.h"
+#import "YZUserscriptsController.h"
 #import "YZMascotPreview.h"
 #import "YZAppIcon.h"
 #import "YZClassic.h"
@@ -55,6 +56,7 @@ typedef enum {
     YZRowPasswords,
     YZRowDns,
     YZRowUserAgent,
+    YZRowUserscripts,
     YZRowCertificates,
     YZRowBlockThirdPartyCookies,
     YZRowSaveHistory,
@@ -1301,7 +1303,7 @@ static NSArray *YZEngineTints(void) {
     NSNumber *(^row)(YZRow) = ^(YZRow kind) { return [NSNumber numberWithInt:kind]; };
     return [NSArray arrayWithObjects:
         [self generalSection:row],
-        [NSArray arrayWithObjects:YZT(@"Приватность и безопасность"), row(YZRowBlockTrackers), row(YZRowAdblockRules), row(YZRowPasswords), row(YZRowSitePermissions), row(YZRowDns), row(YZRowUserAgent), row(YZRowCertificates), row(YZRowBlockThirdPartyCookies),
+        [NSArray arrayWithObjects:YZT(@"Приватность и безопасность"), row(YZRowBlockTrackers), row(YZRowAdblockRules), row(YZRowPasswords), row(YZRowSitePermissions), row(YZRowDns), row(YZRowUserAgent), row(YZRowUserscripts), row(YZRowCertificates), row(YZRowBlockThirdPartyCookies),
          row(YZRowSaveHistory), row(YZRowClearHistory), row(YZRowClearSiteData), nil],
         [NSArray arrayWithObjects:YZT(@"Страницы"), row(YZRowJavascript), row(YZRowEconomy), row(YZRowEconomyMobile), row(YZRowReduceMotion), row(YZRowWebFonts), nil],
         [NSArray arrayWithObjects:YZT(@"Для разработчиков"), row(YZRowDebug), row(YZRowLogging), row(YZRowLogOpen), row(YZRowZombies), row(YZRowUnlockDesigns), row(YZRowJit), row(YZRowJitState), YZMetalRows nil],
@@ -1578,6 +1580,33 @@ static NSArray *YZEngineTints(void) {
     return label[0] ? [NSString stringWithUTF8String:label] : YZT(@"Системный");
 }
 
+// how many scripts are in the library and how many are on, counted when the screen is drawn (the list is short and the files are small)
+- (NSString *)userscriptsSummary {
+    static NSString *cached;
+    static CFAbsoluteTime cachedAt;
+    if (cached && CFAbsoluteTimeGetCurrent() - cachedAt < 1.0)
+        return cached;
+    NSString *result = [self readUserscriptsSummary];
+    [cached release];
+    cached = [result copy];
+    cachedAt = CFAbsoluteTimeGetCurrent();
+    return cached;
+}
+
+- (NSString *)readUserscriptsSummary {
+    yozora_userscript_item *items = malloc(sizeof(yozora_userscript_item) * YOZORA_USERSCRIPTS_MAX);
+    if (!items)
+        return YZT(@"Пользовательские скрипты в формате Tampermonkey");
+    int count = yozora_userscripts_list([[YZSettings userscriptsDirectory] fileSystemRepresentation], items, YOZORA_USERSCRIPTS_MAX);
+    int on = 0;
+    for (int i = 0; i < count; ++i)
+        on += items[i].enabled ? 1 : 0;
+    free(items);
+    if (count <= 0)
+        return YZT(@"Пользовательские скрипты в формате Tampermonkey");
+    return [NSString stringWithFormat:YZT(@"Включено %d из %d"), on, count];
+}
+
 - (NSString *)mascotName {
     return YZMascotTitle([YZSettings mascot]);
 }
@@ -1643,6 +1672,7 @@ static NSArray *YZEngineLogos(void) {
     case YZRowPasswords: return YZT(@"Пароли");
     case YZRowDns: return @"DNS";
     case YZRowUserAgent: return YZT(@"User agent");
+    case YZRowUserscripts: return YZT(@"Скрипты");
     case YZRowCertificates: return YZT(@"Сертификаты");
     case YZRowBlockThirdPartyCookies: return YZT(@"Блокировать cookie сторонних сайтов");
     case YZRowSaveHistory: return YZT(@"Сохранять историю");
@@ -1691,6 +1721,7 @@ static NSArray *YZEngineLogos(void) {
     case YZRowPasswords: return YZT(@"Логины сайтов в связке ключей");
     case YZRowDns: return [self dnsName];
     case YZRowUserAgent: return [YZUserAgentNames() objectAtIndex:YZUserAgentChoice()];
+    case YZRowUserscripts: return [self userscriptsSummary];
     case YZRowCertificates: {
         NSUInteger count = [[YZCertificates entries] count];
         return count ? [NSString stringWithFormat:YZT(@"Свои корневые сертификаты: %lu"), (unsigned long)count] : YZT(@"Свои корневые сертификаты для сайтов и сетей");
@@ -1730,6 +1761,7 @@ static NSArray *YZEngineLogos(void) {
     case YZRowPasswords: return YZIconLock;
     case YZRowDns: return YZIconShield;
     case YZRowUserAgent: return YZIconCode;
+    case YZRowUserscripts: return YZIconCode;
     case YZRowCertificates: return YZIconLock;
     case YZRowBlockThirdPartyCookies: return YZIconCookie;
     case YZRowSaveHistory: return YZIconHistory;
@@ -2263,6 +2295,12 @@ static NSString *YZUserAgentProblem(yozora_user_agent_status status) {
             [me changed];
         }];
         break;
+    case YZRowUserscripts: {
+        YZUserscriptsController *scripts = [[YZUserscriptsController alloc] init];
+        [self.navigationController pushViewController:scripts animated:YES];
+        [scripts release];
+        break;
+    }
     case YZRowCertificates: {
         YZCertificatesController *certificates = [[YZCertificatesController alloc] init];
         [self.navigationController pushViewController:certificates animated:YES];

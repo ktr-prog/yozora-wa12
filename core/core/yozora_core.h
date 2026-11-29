@@ -229,6 +229,13 @@ const char *yozora_user_agent(void);
    interface reloads them. the pointer yozora_user_agent returned stays valid, it is never freed */
 int yozora_set_user_agent(const char *text);
 
+/* user scripts of the Tampermonkey format, see yozora_userscript.h. the interface keeps a directory of .user.js files (the library) and tells the
+   core where it is; the core runs the scripts of it that fit the address of each page. set_directory takes effect for the next page and reload
+   must be called after the interface installed, removed, turned on or off a script. take_offer gives the address of a .user.js file that a page
+   tried to open (the navigation is stopped), oldest first, 0 when there is none: the interface asks the person whether to install it */
+void yozora_userscripts_set_directory(const char *directory);
+void yozora_userscripts_reload(void);
+int yozora_userscripts_take_offer(char *url, size_t capacity);
 /* <video> and <audio> are WebCore elements, the core has no decoder and the system plays the stream. a media
    element that loads an http or https address makes the core queue an OPEN request with a new id, the
    interface opens a player for it, puts the video under the page where yozora_core_videos says (the page

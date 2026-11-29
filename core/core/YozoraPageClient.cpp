@@ -44,6 +44,7 @@
 #include "EmptyClients.h"
 #include "ViewportArguments.h"
 #include "yozora_useragent.h"
+#include "YozoraUserscripts.h"
 #include "yozora_zoom.h"
 #include "EmptyFrameLoaderClient.h"
 #include "FileChooser.h"
@@ -383,9 +384,8 @@ public:
         : EmptyFrameLoaderClient(loader), m_frame(frame), m_core(core) { }
     bool hasWebView() const final { return true; }
     bool isEmptyFrameLoaderClient() const final { return false; }
-#if defined(YOZORA_WASM_ENGINE)
-    // this slice's JavaScriptCore has no WebAssembly object, a fresh page global gets the one of core/wasm.
-    // other worlds (the translator) do not
+    // a fresh page global: this slice's JavaScriptCore may have no WebAssembly object, then it gets the one of core/wasm, other worlds (the
+    // translator) do not. the user scripts that fit the address run in the main frame right after, before any script of the page
     void dispatchDidClearWindowObjectInWorld(DOMWrapperWorld& world) final
     {
         if (!world.isNormal())
@@ -394,6 +394,8 @@ public:
         if (auto* global = m_frame.script().globalObject(world))
             yozora_wasm_js_install(::toRef(static_cast<JSC::JSGlobalObject*>(global)));
 #endif
+        YozoraUserscripts::inject(m_frame);
+    }
     bool canHandleRequest(const ResourceRequest& request) const final
     {
         return request.url().protocolIsInHTTPFamily() || request.url().isAboutBlank() || request.url().isAboutSrcDoc();
@@ -428,6 +430,11 @@ public:
     }
     void dispatchDecidePolicyForNavigationAction(const NavigationAction& action, const ResourceRequest& request, const ResourceResponse&, FormState*, const String&, std::optional<NavigationIdentifier>, std::optional<HitTestResult>&&, bool, NavigationUpgradeToHTTPSBehavior, SandboxFlags, PolicyDecisionMode, FramePolicyFunction&& decision) final
     {
+        // a link to a .user.js file is offered to the person as an install, the page does not open it as text
+        if (m_frame.isMainFrame() && request.httpMethod() == "GET"_s && YozoraUserscripts::offer(request.url())) {
+            decision(PolicyAction::Ignore);
+            return;
+        }
         if (core_offer_external(m_core, action, request, m_frame.isMainFrame(), decision))
             return;
         bool allowed = canHandleRequest(request) && request.url().user().isEmpty() && request.url().password().isEmpty() && request.url().string().length() < 4096;
