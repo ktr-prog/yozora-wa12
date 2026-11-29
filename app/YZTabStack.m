@@ -177,6 +177,32 @@ static const CGFloat YZStackFarScale = 0.9f;
 
 @end
 
+// a layer goes to its place from where it is drawn now, on the curve of YOZORA_MOTION_POPUP_ENTER. the model values are set first with the
+// implicit animation off, the explicit ones carry the way there
+static void YZStackMoveLayer(CALayer *layer, CATransform3D transform, CGPoint position, CFTimeInterval duration) {
+    CALayer *shown = layer.presentationLayer ? layer.presentationLayer : layer;
+    CATransform3D fromTransform = shown.transform;
+    CGPoint fromPosition = shown.position;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    layer.transform = transform;
+    layer.position = position;
+    [CATransaction commit];
+    CAMediaTimingFunction *curve = [CAMediaTimingFunction functionWithControlPoints:0.05f :0.7f :0.1f :1.0f];
+    CABasicAnimation *scale = [CABasicAnimation animationWithKeyPath:@"transform"];
+    scale.fromValue = [NSValue valueWithCATransform3D:fromTransform];
+    scale.toValue = [NSValue valueWithCATransform3D:transform];
+    scale.duration = duration;
+    scale.timingFunction = curve;
+    [layer addAnimation:scale forKey:@"yozora.open.transform"];
+    CABasicAnimation *move = [CABasicAnimation animationWithKeyPath:@"position"];
+    move.fromValue = [NSValue valueWithCGPoint:fromPosition];
+    move.toValue = [NSValue valueWithCGPoint:position];
+    move.duration = duration;
+    move.timingFunction = curve;
+    [layer addAnimation:move forKey:@"yozora.open.position"];
+}
+
 @implementation YZTabStack
 @synthesize delegate = _delegate;
 
@@ -473,6 +499,9 @@ static const CGFloat YZStackFarScale = 0.9f;
         }
     }
     BOOL toPage = headerHeight > 0;
+    CATransform3D landTransform = CATransform3DMakeScale(land.size.width / card.bounds.size.width, land.size.height / card.bounds.size.height, 1);
+    CGPoint landPosition = CGPointMake(CGRectGetMidX(land), offset + land.origin.y);
+    CFTimeInterval duration = yozora_motion_duration(YOZORA_MOTION_POPUP_ENTER) + 0.06;
     void (^grow)(void) = ^{
         // the page stands up, grows to the screen and the pages around it sink away
         for (YZStackCard *other in _cards) {
@@ -481,8 +510,10 @@ static const CGFloat YZStackFarScale = 0.9f;
             other.alpha = 0;
             other.layer.position = CGPointMake(other.layer.position.x, other.layer.position.y + height * 0.35f);
         }
-        card.layer.transform = CATransform3DMakeScale(land.size.width / card.bounds.size.width, land.size.height / card.bounds.size.height, 1);
-        card.layer.position = CGPointMake(CGRectGetMidX(land), offset + land.origin.y);
+        if (![YZTheme animationsEnabled]) {
+            card.layer.transform = landTransform;
+            card.layer.position = landPosition;
+        }
         if (toPage) {
             [card hideHeader:YES];
             if ([_delegate respondsToSelector:@selector(tabStackWillOpenPage:)])
@@ -499,7 +530,10 @@ static const CGFloat YZStackFarScale = 0.9f;
         done(YES);
         return;
     }
-    [UIView animateWithDuration:0.3 delay:0 options:UIViewAnimationOptionCurveEaseInOut animations:grow completion:done];
+    // the card itself takes the emphasized decelerate curve of the sheets (a fast start and a long settle) as two layer animations, so it does not
+    // stop short the way the symmetric ease of the other changes did. they share its duration
+    YZStackMoveLayer(card.layer, landTransform, landPosition, duration);
+    [UIView animateWithDuration:duration delay:0 options:UIViewAnimationOptionCurveEaseOut animations:grow completion:done];
 }
 
 // the page leaves the way it was pushed: a page swiped to the right goes off to the right, the cross sends it to the left
