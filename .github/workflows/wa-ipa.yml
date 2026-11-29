@@ -49,6 +49,11 @@ jobs:
           for tool in clang clang++ llvm-ar llvm-ranlib llvm-nm llvm-strip ld.lld; do
             sudo ln -sf "/usr/bin/${tool}-${v}" "/usr/local/bin/${tool}"
           done
+          # cmake asks for the darwin binutils by their apple names once objective-c is enabled (CMakeFindBinUtils):
+          # the llvm ones read and write the same mach-o
+          sudo ln -sf "/usr/bin/llvm-install-name-tool-${v}" /usr/local/bin/install_name_tool
+          sudo ln -sf "/usr/bin/llvm-otool-${v}" /usr/local/bin/otool
+          install_name_tool --version | head -1
           clang --version
           cmake --version
 
