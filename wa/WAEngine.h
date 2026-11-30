@@ -2,17 +2,23 @@
 #include "yozora_core.h"
 
 /* the one page of the app, web.whatsapp.com, in one core: made at the start with the caches, the profile and the user
-   script of the phone layout (whatsapp-phone.user.js), kept through the life of the app. WAWebController draws it;
-   this answers what the page asks of the app: notifications, windows of links, the unread count, hidden or shown.
-   main thread only */
+   scripts (whatsapp-phone.user.js for the layout, whatsapp-downloads.user.js for files), kept through the life of the
+   app. WAWebController draws it; this answers what the page asks of the app: notifications, windows of links, files it
+   downloads, the unread count, hidden or shown. it keeps the html of whatsapp web, so the app starts from it at once and
+   without a network. main thread only */
 
 typedef enum {
     WAPageLoading,
-    // the login code or the chats are on the page: the launch picture can go
-    WAPageShown
+    // the login code is on the page: WALinkController shows it
+    WAPageQR,
+    // the chats are on the page
+    WAPageChats
 } WAPageState;
 
+/* the state or the login code changed */
 extern NSString *const WAEngineStateNotification;
+/* a file the page downloaded is in Documents/Downloads: userInfo "name" */
+extern NSString *const WAEngineSavedNotification;
 
 @interface WAEngine : NSObject {
     yozora_core *_core;
@@ -23,9 +29,15 @@ extern NSString *const WAEngineStateNotification;
     CFTimeInterval _lastProbe;
     BOOL _probing;
     BOOL _paused;
-    BOOL _hidden;
+    BOOL _fromStoredPage;
     NSMutableArray *_popups;
     NSInteger _unread;
+    NSString *_qrRef;
+    UIImage *_qrImage;
+    BOOL _qrExpired;
+    NSString *_userscripts;
+    NSString *_downloadScript;
+    BOOL _collecting;
     UIBackgroundTaskIdentifier _backgroundTask;
 }
 
@@ -36,9 +48,13 @@ extern NSString *const WAEngineStateNotification;
 
 @property(nonatomic, readonly) yozora_core *core;
 @property(nonatomic, readonly) WAPageState state;
+@property(nonatomic, readonly) UIImage *qrImage;
+@property(nonatomic, readonly) BOOL qrExpired;
 
-/* back from a chat to the list, as the back button of the page does. NO when no chat is open */
+/* back from a chat to the list, as the back button of the page does */
 - (void)goBack:(void (^)(BOOL wentBack))completion;
+/* a new login code when the shown one expired */
+- (void)reloadQR;
 - (void)reloadPage;
 
 - (void)applicationDidEnterBackground;

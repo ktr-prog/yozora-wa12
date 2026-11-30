@@ -103,6 +103,7 @@ files = [
   "wa/WAMain.m",
   "wa/WAEngine.m",
   "wa/WAWebController.m",
+  "wa/WALinkController.m",
   "core/yozora_divdc3.c",
   "core/yozora_home.c",
   "app/YZCertificates.m",
@@ -151,6 +152,10 @@ to = "Info.plist"
 [[ipa.wa-ipa-arm64.file]]
 from = "wa/whatsapp-phone.user.js"
 to = "whatsapp-phone.user.js"
+
+[[ipa.wa-ipa-arm64.file]]
+from = "wa/whatsapp-downloads.user.js"
+to = "whatsapp-downloads.user.js"
 
 [[ipa.wa-ipa-arm64.file]]
 from = "wa/ca-bundle.crt"
@@ -207,4 +212,4 @@ to = "LaunchScreen.storyboardc"
 # the user script of the phone layout against a small page shaped like whatsapp web, needs node
 [test.wa-userscript]
 run = ["node", "tests/test_wa_userscript.js"]
-inputs = ["wa/whatsapp-phone.user.js", "tests/test_wa_userscript.js"]
+inputs = ["wa/whatsapp-phone.user.js", "wa/whatsapp-downloads.user.js", "tests/test_wa_userscript.js"]

@@ -3,6 +3,7 @@
 
 @class YZSheet;
 @class YZFilePicker;
+@class WALinkController;
 
 /* the whole app on the screen: the page of whatsapp web, edge to edge, in the layout of whatsapp-phone.user.js. what
    the page asks for while it is shown is answered here as the browser of yozora answers it: lists of a select, files
@@ -18,6 +19,7 @@
     YZFilePicker *_filePicker;
     UIImageView *_launchPicture;
     UIScreenEdgePanGestureRecognizer *_edgeSwipe;
+    WALinkController *_link_screen;
 }
 /* the picture of the screen as it is now, for the next start */
 - (void)keepLaunchPicture;

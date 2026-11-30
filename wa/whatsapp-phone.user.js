@@ -58,6 +58,9 @@
         'html[data-yz-chat] #yz-back { display: flex; }',
         'html[data-yz-chat] #yz-back[data-yz-covered] { display: none; }',
         '#yz-back svg { width: 24px; height: 24px; }',
+        // no scroll bars: the list and the chat scroll under the finger like the lists of ios
+        '::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; background: transparent !important; }',
+        '* { scrollbar-width: none !important; }',
         // the offers of the desktop apps have no place on a phone
         'a[href*="whatsapp.com/download"], a[href*="apps.apple.com"], a[href*="apps.microsoft.com"] { display: none !important; }'
     ].join('\n');
@@ -283,6 +286,39 @@
         }, 250);
     }
     window.__yozorwaBack = back;
+
+    // a download of a picture, a video or a document: whatsapp gives a link with a blob: address (or data:) a download
+    // attribute and clicks it, which the engine cannot save. the file goes to the other user script of the app
+    // (whatsapp-downloads.user.js) as a message with the blob; it hands it to the app, which writes Documents/Downloads
+    function handOver(anchor) {
+        var href = anchor.href || '';
+        if (!anchor.hasAttribute || !anchor.hasAttribute('download') || !/^(blob|data):/.test(href))
+            return false;
+        var name = anchor.getAttribute('download') || '';
+        fetch(href).then(function (response) { return response.blob(); }).then(function (blob) {
+            window.postMessage({ yozorwaDownload: true, name: name, blob: blob }, '*');
+        }).catch(function () {});
+        return true;
+    }
+    try {
+        var click = HTMLAnchorElement.prototype.click;
+        HTMLAnchorElement.prototype.click = function () {
+            if (handOver(this))
+                return;
+            return click.apply(this, arguments);
+        };
+        var dispatch = HTMLAnchorElement.prototype.dispatchEvent || EventTarget.prototype.dispatchEvent;
+        HTMLAnchorElement.prototype.dispatchEvent = function (event) {
+            if (event && event.type === 'click' && handOver(this))
+                return false;
+            return dispatch.apply(this, arguments);
+        };
+    } catch (e) {}
+    document.addEventListener('click', function (event) {
+        var anchor = event.target && event.target.closest ? event.target.closest('a[download]') : null;
+        if (anchor && handOver(anchor))
+            event.preventDefault();
+    }, true);
 
     // whatsapp redraws parts of the page all the time: the marks are checked once per frame at most
     var pending = false;

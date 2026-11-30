@@ -15,17 +15,23 @@ it works on ios 12 because of the engine: whatsapp web needs a current browser, 
 - the style is a constructed style sheet (`adoptedStyleSheets`), which the content security policy of the page does not stop
 - hidden or shown: while the app is in the background the page reads `document.hidden` as true, so whatsapp sends its notifications and leaves new messages unread
 - dark: the engine reports the dark appearance and whatsapp follows the system theme by default
+- no scroll bars
+- downloads: whatsapp saves a picture, a video or a document as a link with a `blob:` address, which the engine cannot download. the script fetches the blob and posts it to `wa/whatsapp-downloads.user.js`, which runs in the world of the user scripts and keeps it as base64 values of the engine's user script storage (`dl:<token>:<n>`, then `dl:<token>:done`). the app reads them, writes `Documents/Downloads/<name>` (Files, YozorWA, Downloads) and deletes them
 
 when whatsapp changes its markup, the user script is the one file to look at.
 
 ## what is kept, and how it starts
 
 - the profile (`Documents/Profile`): cookies, local storage and indexeddb, where whatsapp keeps the keys of the linked device and the chats it has synced. the app opens linked; the code shows only when whatsapp asks for a new login
-- the http cache (256 MB) and the bytecode cache of javascriptcore (128 MB) in `Library/Caches`: the scripts, styles, fonts and pictures of whatsapp come from the disk after the first start, and its scripts are not compiled again
+- the http cache and the bytecode cache of javascriptcore in `Library/Caches`: the scripts, styles, fonts and pictures of whatsapp come from the disk after the first start, and its scripts are not compiled again
 - the last screen: when the app is left, a picture of the screen goes to `Library/Caches/last-screen.jpg`. the next start shows it at once and fades it out as soon as the page has its chats or its code (30 seconds at most)
-- the engine keeps no service workers between starts (they live in memory), so whatsapp web cannot open without a network; with the caches it needs little of it
+- the html of whatsapp web: at each start with a network the app asks the server for it again and keeps it in `Library/Application Support/YozorWA`. without a network the app loads that html at the address of whatsapp web (`yozora_core_load_html`), so the page has its profile, and its scripts and styles come from the http cache: whatsapp opens with the chats it synced and says it is offline. the engine keeps no service workers between starts, this takes their place. a page from the server that fails is replaced by the stored one as well
+- the http cache holds 512 MB, the bytecode cache 192 MB
 
 ## the app
+
+- the login: while the page shows its code, `wa/WALinkController.m` lies over it: the code drawn large on white (from the canvas of the page, or from its `data-ref` with `CIQRCodeGenerator`), the steps on the phone, a new code when it expired. it goes when the chats are there
+- no status bar, from the launch on
 
 - `wa/WAMain.m`: `main`, the jit start, the app delegate. the theme of the sheets that come from yozora is set dark
 - `wa/WAEngine.m`: the core, its caches and profile, the user script, the queues: notifications (allowed; posted as local notifications while the app is hidden), windows that links of messages open (their address goes to safari), links to other apps (tel:, mailto:), the unread count of the title ("(3) WhatsApp") on the badge of the icon, hidden and shown, the time a hidden app gets

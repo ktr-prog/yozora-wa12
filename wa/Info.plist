@@ -47,7 +47,8 @@
         <string>UIInterfaceOrientationLandscapeRight</string>
     </array>
     <key>UIViewControllerBasedStatusBarAppearance</key><true/>
-    <!-- dark only: the status bar is light from the launch on -->
+    <!-- no status bar, from the launch on: the page has the whole screen -->
+    <key>UIStatusBarHidden</key><true/>
     <key>UIStatusBarStyle</key><string>UIStatusBarStyleLightContent</string>
     <key>CADisableMinimumFrameDurationOnPhone</key><true/>
     <!-- the folder of the app in the Files app and in the file sharing of itunes: Profile, Chats, Downloads -->

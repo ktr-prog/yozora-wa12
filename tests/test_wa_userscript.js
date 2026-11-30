@@ -153,6 +153,29 @@ check('metadata', () => {
     assert.match(block[1], /@grant\s+none/);
 });
 
+check('the download script', () => {
+    const downloads = fs.readFileSync(path.join(__dirname, '..', 'wa', 'whatsapp-downloads.user.js'), 'utf8');
+    const block = /\/\/ ==UserScript==([\s\S]*?)\/\/ ==\/UserScript==/.exec(downloads)[1];
+    assert.match(block, /@grant\s+GM_setValue/);
+    assert.match(block, /@match\s+https:\/\/web\.whatsapp\.com\/\*/);
+    // a file posted by the page becomes pieces and a done value of at most 256 KB each
+    const values = {};
+    let listener = null;
+    class FileReader { readAsDataURL(blob) { this.result = 'data:' + blob.type + ';base64,' + blob.text; this.onload(); } }
+    vm.runInNewContext(downloads, {
+        window: { addEventListener: (type, fn) => { listener = fn; } },
+        FileReader, GM_setValue: (k, v) => { values[k] = v; }, GM_getValue: () => undefined,
+    });
+    listener({ data: { yozorwaDownload: true, name: 'photo.jpg', blob: { size: 400000, type: 'image/jpeg', text: 'A'.repeat(400000) } } });
+    const done = Object.keys(values).find((k) => k.endsWith(':done'));
+    assert.ok(done, 'no done value');
+    assert.strictEqual(values[done].count, 3);
+    assert.strictEqual(values[done].name, 'photo.jpg');
+    const token = done.slice(3, -5);
+    assert.strictEqual([0, 1, 2].map((i) => values['dl:' + token + ':' + i]).join(''), 'A'.repeat(400000));
+    Object.keys(values).forEach((k) => assert.ok(JSON.stringify(values[k]).length < 256 * 1024));
+});
+
 check('the list alone marks the row, the list and the rail', () => {
     const doc = page(false, false);
     const { documentObject } = run(doc);

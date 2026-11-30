@@ -1,6 +1,7 @@
 #import "WAWebController.h"
 #import <QuartzCore/QuartzCore.h>
 #import "WAEngine.h"
+#import "WALinkController.h"
 #import "../app/YZMediaPlayer.h"
 #import "../app/YZSheets.h"
 
@@ -18,7 +19,7 @@ static NSString *WALaunchPicturePath(void) {
 static UIEdgeInsets WASafeInsets(UIView *view) {
     if ([view respondsToSelector:NSSelectorFromString(@"safeAreaInsets")])
         return [[view valueForKey:@"safeAreaInsets"] UIEdgeInsetsValue];
-    return UIEdgeInsetsMake(20, 0, 0, 0);
+    return UIEdgeInsetsZero;
 }
 
 @implementation WAWebController
@@ -42,7 +43,7 @@ static UIEdgeInsets WASafeInsets(UIView *view) {
     // the last screen of the last time, until the page is up: the app opens on what was left
     NSString *path = WALaunchPicturePath();
     UIImage *picture = path ? [UIImage imageWithContentsOfFile:path] : nil;
-    if (picture && [WAEngine sharedEngine].state != WAPageShown) {
+    if (picture && [WAEngine sharedEngine].state == WAPageLoading) {
         _launchPicture = [[UIImageView alloc] initWithImage:picture];
         _launchPicture.frame = view.bounds;
         _launchPicture.contentMode = UIViewContentModeScaleAspectFill;
@@ -58,10 +59,12 @@ static UIEdgeInsets WASafeInsets(UIView *view) {
     [center addObserver:self selector:@selector(keyboardWillChange:) name:UIKeyboardWillChangeFrameNotification object:nil];
     [center addObserver:self selector:@selector(keyboardWillHide:) name:UIKeyboardWillHideNotification object:nil];
     [center addObserver:self selector:@selector(engineState:) name:WAEngineStateNotification object:nil];
+    [center addObserver:self selector:@selector(fileSaved:) name:WAEngineSavedNotification object:nil];
 }
 
-- (UIStatusBarStyle)preferredStatusBarStyle {
-    return UIStatusBarStyleLightContent;
+// no status bar: the page has the whole screen, as an app
+- (BOOL)prefersStatusBarHidden {
+    return YES;
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -72,9 +75,10 @@ static UIEdgeInsets WASafeInsets(UIView *view) {
         _link = [[CADisplayLink displayLinkWithTarget:self selector:@selector(frame:)] retain];
         [_link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
     }
-    // a page that is up already, or a start without a picture of the last time
-    if (_launchPicture && [WAEngine sharedEngine].state == WAPageShown)
+    // a page that is up already
+    if (_launchPicture && [WAEngine sharedEngine].state != WAPageLoading)
         [self dropLaunchPicture];
+    [self showLinkIfNeeded];
     [self performSelector:@selector(dropLaunchPicture) withObject:nil afterDelay:30];
 }
 
@@ -127,9 +131,62 @@ static UIEdgeInsets WASafeInsets(UIView *view) {
 
 - (void)engineState:(NSNotification *)note {
     (void)note;
-    if ([WAEngine sharedEngine].state == WAPageShown)
+    if ([WAEngine sharedEngine].state != WAPageLoading)
         // a moment for the first frames of the page to be drawn under the picture
         [self performSelector:@selector(dropLaunchPicture) withObject:nil afterDelay:0.35];
+    [self showLinkIfNeeded];
+}
+
+// the login screen of the app over the page while the page shows its code, gone with the chats
+- (void)showLinkIfNeeded {
+    BOOL wanted = [WAEngine sharedEngine].state == WAPageQR;
+    if (wanted && !_link_screen) {
+        _link_screen = [[WALinkController alloc] init];
+        [self addChildViewController:_link_screen];
+        _link_screen.view.frame = self.view.bounds;
+        _link_screen.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [self.view addSubview:_link_screen.view];
+        [_link_screen didMoveToParentViewController:self];
+        [_page resignFirstResponder];
+    } else if (!wanted && _link_screen) {
+        WALinkController *screen = _link_screen;
+        _link_screen = nil;
+        [screen willMoveToParentViewController:nil];
+        [UIView animateWithDuration:0.25 animations:^{ screen.view.alpha = 0; } completion:^(BOOL finished) {
+            (void)finished;
+            [screen.view removeFromSuperview];
+            [screen removeFromParentViewController];
+            [screen release];
+        }];
+    }
+    if (_launchPicture)
+        [self.view bringSubviewToFront:_launchPicture];
+}
+
+// a file of a chat is in Files: a short line at the bottom says so
+- (void)fileSaved:(NSNotification *)note {
+    NSString *name = [[note userInfo] objectForKey:@"name"];
+    UILabel *toast = [[[UILabel alloc] init] autorelease];
+    toast.text = [NSString stringWithFormat:@"Saved to Files › YozorWA › Downloads\n%@", name ? name : @""];
+    toast.numberOfLines = 2;
+    toast.font = [UIFont systemFontOfSize:14];
+    toast.textColor = [UIColor colorWithRed:0xe9 / 255.0 green:0xed / 255.0 blue:0xef / 255.0 alpha:1];
+    toast.backgroundColor = [UIColor colorWithRed:0x2a / 255.0 green:0x39 / 255.0 blue:0x42 / 255.0 alpha:0.96];
+    toast.textAlignment = NSTextAlignmentCenter;
+    toast.layer.cornerRadius = 12;
+    toast.clipsToBounds = YES;
+    CGRect bounds = self.view.bounds;
+    CGFloat bottom = MAX(WASafeInsets(self.view).bottom, _keyboard) + 80;
+    toast.frame = CGRectMake(24, bounds.size.height - bottom - 56, bounds.size.width - 48, 56);
+    toast.alpha = 0;
+    [self.view addSubview:toast];
+    [UIView animateWithDuration:0.2 animations:^{ toast.alpha = 1; } completion:^(BOOL finished) {
+        (void)finished;
+        [UIView animateWithDuration:0.3 delay:2.5 options:0 animations:^{ toast.alpha = 0; } completion:^(BOOL gone) {
+            (void)gone;
+            [toast removeFromSuperview];
+        }];
+    }];
 }
 
 - (void)dropLaunchPicture {
@@ -147,7 +204,7 @@ static UIEdgeInsets WASafeInsets(UIView *view) {
 
 - (void)keepLaunchPicture {
     NSString *path = WALaunchPicturePath();
-    if (!path || !self.view.window || _launchPicture || [WAEngine sharedEngine].state != WAPageShown)
+    if (!path || !self.view.window || _launchPicture || [WAEngine sharedEngine].state != WAPageChats)
         return;
     UIGraphicsBeginImageContextWithOptions(self.view.bounds.size, YES, 0);
     [self.view drawViewHierarchyInRect:self.view.bounds afterScreenUpdates:NO];
@@ -338,6 +395,7 @@ static UIEdgeInsets WASafeInsets(UIView *view) {
     [_sheet release];
     [_filePicker release];
     [_launchPicture release];
+    [_link_screen release];
     [_edgeSwipe release];
     _page.delegate = nil;
     _page.core = NULL;
