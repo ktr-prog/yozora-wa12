@@ -214,11 +214,11 @@ check('the buttons of the rail as tabs in the list', () => {
     run(doc);
     const tabs = doc.sideColumn.querySelector('#yz-tabs');
     assert.ok(tabs, 'the tabs are in the list column');
-    assert.deepStrictEqual(tabs.children.map((t) => t.children[1].textContent), ['Chats', 'Status', 'Channels', 'Calls']);
+    assert.deepStrictEqual(tabs.children.map((t) => t.children[1].textContent), ['Chats', 'Status', 'Calls']);
     assert.ok(tabs.children[0].hasAttribute('data-active'));
     let clicked = false;
     doc.html.querySelector('button[aria-label="Calls"]').addEventListener('click', () => { clicked = true; });
-    tabs.children[3].click();
+    tabs.children[2].click();
     assert.ok(clicked, 'a tab clicks its rail button');
 });
 

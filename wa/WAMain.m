@@ -87,6 +87,14 @@ int main(int argc, char **argv) {
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
     // no jit: a phone without a debugger or trollstore refuses the executable memory, and native webassembly without
     // the jit crashed the interpreter entry. whatsapp gets its webassembly from whatsapp-wasm.user.js (polywasm) instead
+    // what the engine says (every request, cache hits and misses, failures) goes to Documents/Logs/engine.log, new at each
+    // launch: it is how a start that stops is read
+    NSString *documents = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) objectAtIndex:0];
+    NSString *logs = [documents stringByAppendingPathComponent:@"Logs"];
+    [[NSFileManager defaultManager] createDirectoryAtPath:logs withIntermediateDirectories:YES attributes:nil error:NULL];
+    if (freopen([[logs stringByAppendingPathComponent:@"engine.log"] fileSystemRepresentation], "w", stderr))
+        setvbuf(stderr, NULL, _IOLBF, 0);
+    setenv("YOZORA_LOG_REQUESTS", "1", 1);
     yozora_set_jit_requested(0);
     yozora_initialize_javascript();
     int result = UIApplicationMain(argc, argv, nil, NSStringFromClass([WAAppDelegate class]));

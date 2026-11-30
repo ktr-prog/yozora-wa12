@@ -18,10 +18,21 @@
 (function () {
     'use strict';
     var CHUNK = 180000;
+    // the short hashes of the pictures the app already keeps (written by the app at each launch), and those handed over since
+    var saved = {};
+    try {
+        var known = GM_getValue('saved', []);
+        (Array.isArray(known) ? known : []).forEach(function (hash) { saved[hash] = true; });
+    } catch (e) {}
     window.addEventListener('message', function (event) {
         var data = event.data;
         if (!data || data.yozorwaDownload !== true || !data.blob || typeof data.blob.size !== 'number')
             return;
+        if (data.hash) {
+            if (saved[data.hash])
+                return;
+            saved[data.hash] = true;
+        }
         var reader = new FileReader();
         reader.onload = function () {
             var address = String(reader.result || '');

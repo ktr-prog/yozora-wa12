@@ -60,7 +60,7 @@
     var CSS = [
         // nothing wider than the phone: whatsapp sets minimum widths for a computer window
         'html, body, #app { min-width: 0 !important; max-width: 100vw !important; overflow: hidden !important; }',
-        'html, body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; overscroll-behavior: none; background: #111b21; }',
+        'html, body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; overscroll-behavior: none; background: #000; }',
         // the page itself never scrolls: a focused field must not push the header of the chat off the top
         'html, body { position: fixed !important; left: 0 !important; top: 0 !important; right: 0 !important; bottom: 0 !important; height: 100% !important; }',
         // rows are drawn even while they are out of sight: content-visibility skipped them, and they came in empty while
@@ -77,11 +77,15 @@
         'html[data-yz-chat] [data-yz="side"] { display: none !important; }',
         // the rail is gone: its buttons are the tabs under the title of the list
         '[data-yz="rail"] { display: none !important; }',
-        '#yz-tabs { display: flex; flex: none; justify-content: space-around; align-items: stretch; padding: 2px 4px 6px; background: #111b21;',
-        '  border-bottom: 1px solid #222d34; }',
+        '#yz-tabs { display: flex; flex: none; justify-content: space-around; align-items: stretch; padding: 2px 4px 6px; background: #000;',
+        '  border-bottom: 1px solid #1c1c1c; }',
         '#yz-tabs button { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; border: 0; margin: 0;',
         '  padding: 6px 2px; background: transparent; color: #aebac1; font: inherit; font-size: 11px; border-radius: 10px; -webkit-appearance: none; }',
-        '#yz-tabs button[data-active] { color: #e9edef; background: #202c33; }',
+        '#yz-tabs button[data-active] { color: #e9edef; background: #1c1c1c; }',
+        // what a phone does not need in the list: the filter chips (all, unread, favourites, groups) and locked chats
+        '[data-yz-hide] { display: none !important; }',
+        // true black for an oled screen: the big surfaces here, the colours of whatsapp's theme in #yz-oled (oled())
+        '#app, #side, #pane-side, [data-yz="side"], [data-yz="main"], #main, #side header, #main header, #main footer { background-color: #000 !important; }',
         '#yz-tabs button > span:first-child { display: flex; width: 24px; height: 24px; align-items: center; justify-content: center; }',
         '#yz-tabs svg { width: 24px; height: 24px; }',
         '#yz-tabs button > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }',
@@ -92,7 +96,9 @@
         'html[data-yz-chat] [data-yz="extra"] { position: fixed !important; left: 0 !important; top: 0 !important; width: 100vw !important; height: 100% !important;',
         '  max-width: none !important; min-width: 0 !important; z-index: 40 !important; }',
         // room for the back button at the left of the header of the chat
-        'html[data-yz-chat] #main header { padding-left: 44px !important; }',
+        // the header of the chat stays at the top; the back button is its first item
+        'html[data-yz-chat] #main header { position: sticky !important; top: 0 !important; z-index: 20 !important; }',
+        '#main header > #yz-back { position: static; flex: none; width: 40px; height: 40px; margin: 0 4px 0 -8px; }',
         '#yz-back { position: fixed; left: 0; top: 0; width: 44px; height: 60px; z-index: 30; display: none; align-items: center; justify-content: center;',
         '  border: 0; margin: 0; padding: 0; background: transparent; color: #aebac1; -webkit-appearance: none; }',
         'html[data-yz-chat] #yz-back { display: flex; }',
@@ -256,7 +262,114 @@
         });
         placeBack();
         placeTabs();
+        if (Date.now() - tidied > 1000) {
+            tidied = Date.now();
+            tidy(found.side);
+            if (!oledDone && Date.now() - sideSince > 3000) {
+                oledDone = true;
+                oled();
+            }
+        }
     }
+
+    // the filter chips over the list and the entry of locked chats: found by their words (whatsapp's classes change),
+    // once a second at most
+    var tidied = 0, sideSince = Date.now(), oledDone = false;
+    var FILTERS = /^(alle|ungelesen|gelesen|favoriten|gruppen|kontakte|entw\u00fcrfe|all|unread|read|favou?rites|groups|contacts|drafts)$/i;
+    var LOCKED = /^(gesperrte chats|locked chats)/i;
+    function tidy(side) {
+        var chips = [];
+        Array.prototype.forEach.call(side.querySelectorAll('button, [role="button"], [role="tab"]'), function (element) {
+            var text = (element.textContent || '').trim();
+            if (text.length > 40 || element.hasAttribute('data-yz-hide'))
+                return;
+            if (FILTERS.test(text))
+                chips.push(element);
+            else if (LOCKED.test(text))
+                (element.closest('[role="listitem"], [role="row"]') || element).setAttribute('data-yz-hide', '');
+        });
+        if (chips.length < 2)
+            return;
+        // the row of chips: the smallest box that holds them all
+        var box = chips[0].parentElement;
+        while (box && box !== side && !chips.every(function (chip) { return box.contains(chip); }))
+            box = box.parentElement;
+        if (box && box !== side)
+            box.setAttribute('data-yz-hide', '');
+    }
+
+    // whatsapp's dark theme in true black: its colour variables that are near black become black, the dark grey of
+    // panels a deeper grey. kept between launches, so the next start is black from its first frame
+    var oledSheet = null;
+    function applyOled(text) {
+        try {
+            if (!oledSheet) {
+                oledSheet = new CSSStyleSheet();
+                document.adoptedStyleSheets = document.adoptedStyleSheets.concat([oledSheet]);
+            }
+            oledSheet.replaceSync(text);
+        } catch (e) {}
+    }
+    function lightness(value) {
+        var m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value);
+        var r, g, b, a = 1;
+        if (m) {
+            var hex = m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1];
+            r = parseInt(hex.slice(0, 2), 16); g = parseInt(hex.slice(2, 4), 16); b = parseInt(hex.slice(4, 6), 16);
+        } else if ((m = /^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,\s/]+([\d.]+%?))?\s*\)$/i.exec(value))) {
+            r = +m[1]; g = +m[2]; b = +m[3];
+            if (m[4]) a = m[4].slice(-1) === '%' ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+        } else
+            return -1;
+        if (a < 0.9)
+            return -1;
+        return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    }
+    function oled() {
+        var rules = [];
+        var seen = {};
+        function consider(name, value) {
+            if (name.indexOf('--') !== 0 || seen[name])
+                return;
+            var l = lightness(String(value).trim());
+            if (l < 0)
+                return;
+            seen[name] = true;
+            if (l < 0.09)
+                rules.push(name + ': #000 !important;');
+            else if (l < 0.2)
+                rules.push(name + ': #141414 !important;');
+        }
+        [root, document.body].forEach(function (element) {
+            if (!element)
+                return;
+            var style = getComputedStyle(element);
+            for (var i = 0; i < style.length; ++i)
+                consider(style[i], style.getPropertyValue(style[i]));
+        });
+        // the sheets the page may read (its own and those served with cors)
+        Array.prototype.forEach.call(document.styleSheets, function (sheet) {
+            var list;
+            try { list = sheet.cssRules; } catch (e) { return; }
+            Array.prototype.forEach.call(list || [], function (rule) {
+                if (!rule.style || !/dark|:root|html|body/i.test(rule.selectorText || ''))
+                    return;
+                for (var i = 0; i < rule.style.length; ++i)
+                    consider(rule.style[i], rule.style.getPropertyValue(rule.style[i]));
+            });
+        });
+        if (!rules.length)
+            return;
+        var text = 'html, body, .dark, body.dark, #app { ' + rules.join(' ') + ' }';
+        applyOled(text);
+        try { localStorage.setItem('yozorwa-oled', text); } catch (e) {}
+        console.log('yozorwa: true black for ' + rules.length + ' colours');
+    }
+    try {
+        var keptOled = localStorage.getItem('yozorwa-oled');
+        if (keptOled)
+            applyOled(keptOled);
+    } catch (e) {}
 
     // the tabs: one per button of the hidden rail (not the profile picture, not meta ai), with its icon and its label;
     // a tap clicks the rail button, so whatsapp opens the list as it does on a computer
@@ -267,7 +380,7 @@
             return [];
         return Array.prototype.filter.call(rail.querySelectorAll('button[aria-label], [role="button"][aria-label]'), function (button) {
             var label = button.getAttribute('aria-label') || '';
-            if (button.querySelector('img') || /meta ai/i.test(label))
+            if (button.querySelector('img') || /meta ai|kan(ä|a)le|channel|communit|medien|media/i.test(label))
                 return false;
             // a labelled box inside another labelled button is the same button
             for (var up = button.parentElement; up && up !== rail; up = up.parentElement)
@@ -362,7 +475,12 @@
                 back();
             }, true);
         }
-        if (!backButton.isConnected)
+        // in the header of the open chat, as its first item; over the top left corner while there is none
+        var header = document.querySelector('#main header');
+        if (header) {
+            if (backButton.parentNode !== header || header.firstChild !== backButton)
+                header.insertBefore(backButton, header.firstChild);
+        } else if (backButton.parentNode !== document.body)
             document.body.appendChild(backButton);
     }
 
@@ -492,7 +610,7 @@
             try { localStorage.setItem('yozorwa-saved', JSON.stringify(saved)); } catch (e) {}
             var stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
             var extension = blob.type === 'image/png' ? 'png' : 'jpg';
-            window.postMessage({ yozorwaDownload: true, folder: 'Pictures', name: 'WhatsApp ' + stamp + ' ' + hex.slice(0, 6) + '.' + extension, blob: blob }, '*');
+            window.postMessage({ yozorwaDownload: true, folder: 'Pictures', hash: hex.slice(0, 6), name: 'WhatsApp ' + stamp + ' ' + hex.slice(0, 6) + '.' + extension, blob: blob }, '*');
         }).catch(function () {});
     }
     try {
@@ -508,15 +626,24 @@
     } catch (e) {}
 
     // whatsapp redraws parts of the page all the time: the marks are checked once per frame at most
-    var pending = false;
+    // while the list scrolls whatsapp changes rows every frame: the layout then runs five times a second, at once only when
+    // a chat opened or closed
+    var pending = false, lastLayout = 0, lastMain = false;
+    function run() {
+        pending = false;
+        lastLayout = Date.now();
+        lastMain = !!document.getElementById('main');
+        try { layout(); } catch (e) {}
+    }
     function schedule() {
         if (pending)
             return;
         pending = true;
-        requestAnimationFrame(function () {
-            pending = false;
-            try { layout(); } catch (e) {}
-        });
+        var wait = 200 - (Date.now() - lastLayout);
+        if (wait <= 0 || !!document.getElementById('main') !== lastMain)
+            requestAnimationFrame(run);
+        else
+            setTimeout(function () { requestAnimationFrame(run); }, wait);
     }
     new MutationObserver(schedule).observe(root, { childList: true, subtree: true });
     window.addEventListener('resize', schedule);

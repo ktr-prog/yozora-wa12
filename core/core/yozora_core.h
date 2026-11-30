@@ -86,7 +86,8 @@ void yozora_set_offline(int offline);
 /* the cache of one web app: every complete 200 answer to a GET is stored whatever its cache headers say, and every load
    that may use the http cache takes a stored copy however old, the network only when nothing is stored, except the root
    of a site (its document), which is asked for as usual while there is a network. with yozora_set_offline(1) the root
-   comes from the store too: the web app opens from the disk. 0 is the normal use of the cache. any thread */
+   comes from the store too: the web app opens from the disk. 2 takes the root from the store as well, online too (the
+   app asks with 1 now and then for a new version). 0 is the normal use of the cache. any thread */
 void yozora_set_cache_first(int enabled);
 /* log receives a line ("<code> <url> <description>") for every load that failed, a stored copy missing offline included.
    it is called on the network threads. NULL stops it */

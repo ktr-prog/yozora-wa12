@@ -40,6 +40,7 @@
 #include <wtf/WallTime.h>
 #include <wtf/RunLoop.h>
 #include <wtf/text/MakeString.h>
+#include <wtf/text/StringBuilder.h>
 
 namespace WebCore {
 using namespace WTF::StringLiterals;
@@ -62,7 +63,29 @@ static bool desktop_page(const Page* page) { return page && desktop_pages().cont
 // yozora_set_offline: the interface knows the phone has no network. any thread sets it, the loads read it on the core thread
 static std::atomic<bool> offline_mode { false };
 // yozora_set_cache_first: a stored copy is used however old, the network only for what is not stored
-static std::atomic<bool> cache_first_mode { false };
+// 1: every stored copy however old except the root of a site, 2: the root too
+static std::atomic<int> cache_first_mode { 0 };
+
+// the address a copy is stored under. in the cache of one web app the media of whatsapp (mmg., pps., media.*.whatsapp.net)
+// keep their path and lose the signature of the hour (oh, oe, _nc_*): the same picture is the same entry the next day
+static String cache_key(const URL& url)
+{
+    String text { url.stringWithoutFragmentIdentifier() };
+    if (!cache_first_mode.load(std::memory_order_relaxed) || !url.host().endsWith(".whatsapp.net"_s) || equalLettersIgnoringASCIICase(url.host(), "static.whatsapp.net"_s) || !url.hasQuery())
+        return text;
+    StringBuilder kept;
+    for (auto part : url.query().toString().split('&')) {
+        if (part.startsWith("oh="_s) || part.startsWith("oe="_s) || part.startsWith("_nc_"_s) || part.startsWith("ccb="_s))
+            continue;
+        if (!kept.isEmpty())
+            kept.append('&');
+        kept.append(part);
+    }
+    URL key = url;
+    key.removeFragmentIdentifier();
+    key.setQuery(kept.toString());
+    return key.string();
+}
 // the app hears of every load that failed (a cache miss offline, a network error): what an offline start is missing
 static std::atomic<void (*)(const char*)> failure_log { nullptr };
 
@@ -240,7 +263,8 @@ private:
         if (offline_mode.load(std::memory_order_relaxed)) {
             m_cache_mode = YOZORA_CACHE_HISTORY;
             m_cache_only = true;
-        } else if (cache_first_mode.load(std::memory_order_relaxed) && m_cache_mode != YOZORA_CACHE_RELOAD && m_loader->url().path().length() > 1)
+        } else if (cache_first_mode.load(std::memory_order_relaxed) && m_cache_mode != YOZORA_CACHE_RELOAD
+                   && (cache_first_mode.load(std::memory_order_relaxed) == 2 || m_loader->url().path().length() > 1))
             // the root of a site is its document: asked for as usual while there is a network, so a new version of the app comes
             m_cache_mode = YOZORA_CACHE_HISTORY;
         return m_cache_mode != YOZORA_CACHE_RELOAD;
@@ -248,7 +272,7 @@ private:
     void send_lookup()
     {
         m_lookup = true;
-        YozoraHttpCache::lookup(m_loader->url().stringWithoutFragmentIdentifier(),
+        YozoraHttpCache::lookup(cache_key(m_loader->url()),
             [job = Ref { *this }](std::optional<CachedResponse>&& entry) mutable { job->cache_looked_up(WTF::move(entry)); });
     }
     // a redirect looks the next address up while the job keeps its slot, true when it waits for the disk
@@ -500,7 +524,7 @@ private:
             YozoraHttpCache::mergeRevalidation(cached, parsed);
             log_cache("validated", loader->url());
             CachedResponse copy = cached;
-            YozoraHttpCache::store(loader->url().stringWithoutFragmentIdentifier(), WTF::move(copy));
+            YozoraHttpCache::store(cache_key(loader->url()), WTF::move(copy));
             return replay(WTF::move(cached), false);
         }
         // a full answer replaces whatever was stored
@@ -509,7 +533,7 @@ private:
         RefPtr storingPage = loader->frame() ? loader->frame()->page() : nullptr;
         if (YozoraHttpCache::enabled() && !desktop_page(storingPage.get()) && YozoraHttpCache::allowsRequest(loader->request()) && parsed.expectedContentLength() <= YOZORA_HTTPCACHE_BODY_CAP) {
             StoreState state;
-            if (YozoraHttpCache::storableHeaders(parsed, state.headers, cache_first_mode.load(std::memory_order_relaxed)))
+            if (YozoraHttpCache::storableHeaders(parsed, state.headers, cache_first_mode.load(std::memory_order_relaxed) != 0))
                 m_store = WTF::move(state);
         }
         if (parsed.httpStatusCode() == 407)
@@ -558,7 +582,7 @@ private:
                 entry.body = WTF::move(m_store->body);
                 m_store.reset();
                 log_cache("stored", loader->url());
-                YozoraHttpCache::store(loader->url().stringWithoutFragmentIdentifier(), WTF::move(entry));
+                YozoraHttpCache::store(cache_key(loader->url()), WTF::move(entry));
             }
             loader->didFinishLoading(metrics);
         }
@@ -882,7 +906,7 @@ extern "C" void yozora_set_load_failure_log(void (*log)(const char* line))
 
 extern "C" void yozora_set_cache_first(int enabled)
 {
-    cache_first_mode.store(enabled != 0, std::memory_order_relaxed);
+    cache_first_mode.store(enabled < 0 ? 0 : enabled > 2 ? 2 : enabled, std::memory_order_relaxed);
 }
 
 void setYozoraHistoryLoad(const Page& page, bool active)

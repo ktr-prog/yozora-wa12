@@ -15,7 +15,10 @@ NSString *const WAEngineSavedNotification = @"WAEngineSaved";
 static NSString *const WAAddress = @"https://web.whatsapp.com/";
 // the engine is webkit, so the page is told it is safari on a mac: whatsapp serves its full app, the user script fits
 // it to the phone
-static NSString *const WADefaultUserAgent = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+// chrome on a mac: whatsapp offers every feature of the web client to it
+static NSString *const WADefaultUserAgent = @"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
+// the last time the document came from the server: the app runs its stored copy and asks for a new one once a day
+static NSString *const WARootRefreshKey = @"WARootRefreshed";
 // the scripts, styles, fonts and pictures of whatsapp come from these caches after the first start, and its scripts are
 // not compiled again
 static const unsigned long long WAHTTPCacheBytes = 512ull * 1024 * 1024;
@@ -40,6 +43,34 @@ static NSString *WADirectory(NSSearchPathDirectory root, NSString *name, BOOL ba
     if (!backup)
         [[NSURL fileURLWithPath:directory] setResourceValue:[NSNumber numberWithBool:YES] forKey:NSURLIsExcludedFromBackupKey error:NULL];
     return directory;
+}
+
+// the short hash whatsapp-phone.user.js ends the name of a picture with ("WhatsApp <time> 5fa61e.jpg")
+static NSString *WAPictureHash(NSString *name) {
+    NSString *stem = [name stringByDeletingPathExtension];
+    NSRange space = [stem rangeOfString:@" " options:NSBackwardsSearch];
+    if (space.location == NSNotFound)
+        return nil;
+    NSString *hash = [stem substringFromIndex:space.location + 1];
+    if ([hash length] != 6 || [hash rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"] invertedSet]].location != NSNotFound)
+        return nil;
+    return hash;
+}
+
+// the hashes of the pictures in Documents/Pictures, read once; the download script gets them too (value "saved") so it
+// does not hand a picture over again. touched on the queue of the downloads only
+static NSMutableSet *WASavedHashes(void) {
+    static NSMutableSet *hashes;
+    if (!hashes) {
+        hashes = [[NSMutableSet alloc] init];
+        NSString *pictures = WADirectory(NSDocumentDirectory, @"Pictures", YES);
+        for (NSString *name in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:pictures error:NULL]) {
+            NSString *hash = WAPictureHash(name);
+            if (hash)
+                [hashes addObject:hash];
+        }
+    }
+    return hashes;
 }
 
 // whether the phone has a way to the internet now (wifi or cellular), without asking a server
@@ -206,6 +237,10 @@ static void WALog(NSString *line) {
         if ([name isEqualToString:@"whatsapp-downloads.user"]) {
             [_downloadScript release];
             _downloadScript = [[NSString alloc] initWithUTF8String:identifier];
+            // the pictures already in Files: the script does not hand them over again
+            NSData *json = [NSJSONSerialization dataWithJSONObject:[WASavedHashes() allObjects] options:0 error:NULL];
+            if (json)
+                yozora_userscripts_value_set([library fileSystemRepresentation], identifier, "saved", (const char *)[json bytes], [json length]);
         }
     }
     yozora_userscripts_set_directory([library fileSystemRepresentation]);
@@ -254,8 +289,7 @@ static void WALog(NSString *line) {
     options.webgl = 0;
     options.external_links = 1;
     yozora_set_options(&options);
-    NSString *agent = [defaults stringForKey:@"WAUserAgent"];
-    if (yozora_set_user_agent([([agent length] ? agent : WADefaultUserAgent) UTF8String]) != 0)
+    if (yozora_set_user_agent([WADefaultUserAgent UTF8String]) != 0)
         yozora_set_user_agent([WADefaultUserAgent UTF8String]);
     [self installUserscripts];
 
@@ -290,14 +324,20 @@ static void WALoadFailed(const char *line) {
     });
 }
 
-// the app starts like an installed one. the engine keeps every answer of whatsapp (cache first): its scripts, styles,
-// fonts and pictures come from the disk however old, the network only for what is not stored. the document itself comes
-// from the server while there is a network, so a new version of whatsapp comes; offline it comes from the disk too, and
-// what is not stored fails at once. the profile holds the login and the chats whatsapp synced
+// the app starts like an installed one. the engine keeps every answer of whatsapp (cache first): the document, its
+// scripts, styles, fonts and pictures come from the disk however old, the network only for what is not stored. once a
+// day with a network the document comes from the server, so a new version of whatsapp comes. offline what is not stored
+// fails at once. the profile holds the login and the chats whatsapp synced
 - (void)loadPage {
     _online = WAOnline();
     _lastNetworkCheck = CACurrentMediaTime();
-    yozora_set_cache_first(1);
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSDate *refreshed = [defaults objectForKey:WARootRefreshKey];
+    BOOL fresh = _online && (![refreshed isKindOfClass:[NSDate class]] || -[refreshed timeIntervalSinceNow] > 24 * 3600);
+    if (fresh)
+        [defaults setObject:[NSDate date] forKey:WARootRefreshKey];
+    yozora_set_cache_first(fresh ? 1 : 2);
+    WALog(fresh ? @"app: the document comes from the server (once a day)" : @"app: the document comes from the disk");
     WAFailuresLogged = 0;
     yozora_set_load_failure_log(WALoadFailed);
     yozora_set_offline(_online ? 0 : 1);
@@ -372,6 +412,29 @@ static void WALoadFailed(const char *line) {
     }];
 }
 
+// while the page starts, every 5 s: the state of the load and whether the core answers a script. a core that does not
+// answer is busy in a script of the page (or waits): the log tells it apart from a page that runs and waits for data
+- (void)watchStart {
+    static CFTimeInterval last, asked;
+    static BOOL waiting;
+    CFTimeInterval now = CACurrentMediaTime();
+    if (_state == WAPageChats || now - last < 5)
+        return;
+    last = now;
+    if (waiting) {
+        WALog([NSString stringWithFormat:@"app: the core has not answered for %.0f s (load %d)", now - asked, (int)yozora_core_state(_core)]);
+        return;
+    }
+    waiting = YES;
+    asked = now;
+    [self run:@"(function(){var a=document.getElementById('app');return document.readyState+', '+document.scripts.length+' scripts, app '+(a?a.childElementCount:-1)+', side '+(!!document.getElementById('side'))+', '+((a&&a.innerText)||'').replace(/\\s+/g,' ').slice(0,60);})()"
+   completion:^(NSString *answer) {
+        waiting = NO;
+        WALog([NSString stringWithFormat:@"app: start %.0f s, load %d, answer in %.1f s: %@", CACurrentMediaTime() - _loadStarted,
+                                         (int)yozora_core_state(_core), CACurrentMediaTime() - asked, answer ? answer : @"(none)"]);
+    }];
+}
+
 - (void)reloadPage {
     if (!_core)
         return;
@@ -414,6 +477,7 @@ static void WALoadFailed(const char *line) {
         WALog([@"page: " stringByAppendingString:text]);
     }
     [self watchNetwork];
+    [self watchStart];
     // the page may show notifications: yes. whatsapp sends them while the app is hidden (the hidden state of the user script)
     yozora_notification_request question;
     while (yozora_core_take_notification_request(_core, &question))
@@ -576,10 +640,16 @@ static void WALoadFailed(const char *line) {
                 if ([extension length])
                     name = [name stringByAppendingPathExtension:extension];
             }
+            // a picture already kept (its hash ends the name) is not written again
+            NSString *hash = WAPictureHash(name);
+            if (hash && [WASavedHashes() containsObject:hash])
+                bytes = nil;
             if (bytes && folder) {
                 NSString *target = [folder stringByAppendingPathComponent:name];
                 for (int n = 2; [[NSFileManager defaultManager] fileExistsAtPath:target]; ++n)
                     target = [folder stringByAppendingPathComponent:[NSString stringWithFormat:@"%@ %d.%@", [name stringByDeletingPathExtension], n, [name pathExtension]]];
+                if (hash)
+                    [WASavedHashes() addObject:hash];
                 if ([bytes writeToFile:target atomically:YES])
                     [saved addObject:[NSString stringWithFormat:@"%@/%@", [folder lastPathComponent], [target lastPathComponent]]];
             }
