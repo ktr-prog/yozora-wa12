@@ -680,6 +680,7 @@ static void WALoadFailed(const char *line) {
     NSString *body = [NSString stringWithUTF8String:shown->body];
     if ([[UIApplication sharedApplication] applicationState] == UIApplicationStateActive)
         return;
+    ++_notified;
     UILocalNotification *note = [[[UILocalNotification alloc] init] autorelease];
     note.alertBody = [body length] ? ([title length] ? [NSString stringWithFormat:@"%@: %@", title, body] : body) : title;
     note.soundName = UILocalNotificationDefaultSoundName;
@@ -735,6 +736,34 @@ static void WALoadFailed(const char *line) {
     if (_backgroundTask == UIBackgroundTaskInvalid)
         [self backgroundTimeEnded];
     yozora_gl_set_allowed(0);
+}
+
+- (void)syncInBackground:(void (^)(BOOL notified))completion {
+    void (^done)(BOOL) = [completion copy];
+    if (!_core || !_paused) {
+        // already running (the app was just left): the running background task syncs
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(20 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            done(NO);
+            [done release];
+        });
+        return;
+    }
+    WALog(@"app: background sync");
+    _paused = NO;
+    yozora_set_background(0);
+    NSInteger before = _notified;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if ([[UIApplication sharedApplication] applicationState] == UIApplicationStateBackground && !_paused) {
+            _paused = YES;
+            yozora_set_background(1);
+            dispatch_async(_queue, ^{
+                yozora_flush_site_data();
+                yozora_flush_http_cache();
+            });
+        }
+        done(_notified != before);
+        [done release];
+    });
 }
 
 - (void)backgroundTimeEnded {

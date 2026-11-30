@@ -35,6 +35,7 @@ extern NSString *const WAEngineSavedNotification;
     CFTimeInterval _lastNetworkCheck;
     NSMutableArray *_popups;
     NSInteger _unread;
+    NSInteger _notified;
     NSString *_qrRef;
     UIImage *_qrImage;
     BOOL _qrExpired;
@@ -61,6 +62,8 @@ extern NSString *const WAEngineSavedNotification;
 - (void)reloadPage;
 
 - (void)applicationDidEnterBackground;
+// ios woke the app for a background fetch: whatsapp runs hidden for a while, syncs and notifies, then pauses again
+- (void)syncInBackground:(void (^)(BOOL notified))completion;
 - (void)applicationWillEnterForeground;
 - (void)applicationDidReceiveMemoryWarning;
 - (void)flushAndWait;

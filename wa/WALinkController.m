@@ -10,11 +10,13 @@ static UIColor *WAColor(unsigned value) {
 
 - (void)loadView {
     UIView *view = [[[UIView alloc] initWithFrame:[[UIScreen mainScreen] bounds]] autorelease];
-    view.backgroundColor = WAColor(0x111b21);
+    view.backgroundColor = [UIColor blackColor];
     self.view = view;
     _scroll = [[UIScrollView alloc] initWithFrame:view.bounds];
     _scroll.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _scroll.alwaysBounceVertical = YES;
+    // the screen stands still: everything fits an iphone 8 in portrait
+    _scroll.alwaysBounceVertical = NO;
+    _scroll.scrollEnabled = NO;
     _scroll.showsVerticalScrollIndicator = NO;
     [view addSubview:_scroll];
 
@@ -85,7 +87,7 @@ static UIColor *WAColor(unsigned value) {
     CGFloat y = MAX(safe.top, 0) + 40;
     _title.frame = CGRectMake(left, y, column, 34);
     y += 34 + 24;
-    CGFloat side = MIN(column, 300);
+    CGFloat side = MAX(MIN(MIN(column, 300), self.view.bounds.size.height - 380), 200);
     _codeFrame.frame = CGRectMake((width - side) / 2, y, side, side);
     _code.frame = CGRectInset(_codeFrame.bounds, 14, 14);
     _spinner.center = CGPointMake(side / 2, side / 2);

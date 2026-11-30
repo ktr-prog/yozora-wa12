@@ -25,7 +25,7 @@
     if ([YZSettings theme] != YZThemeDark)
         [YZSettings setTheme:YZThemeDark];
     self.window = [[[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]] autorelease];
-    self.window.backgroundColor = [UIColor colorWithRed:0x11 / 255.0 green:0x1b / 255.0 blue:0x21 / 255.0 alpha:1];
+    self.window.backgroundColor = [UIColor blackColor];
     // the engine first: the screen takes the core when it appears
     NSString *failure = nil;
     BOOL started = [[WAEngine sharedEngine] start:&failure];
@@ -38,6 +38,8 @@
     }
     // whatsapp notifies while the app is hidden, through local notifications and the badge of the icon
     UIUserNotificationType types = UIUserNotificationTypeAlert | UIUserNotificationTypeBadge | UIUserNotificationTypeSound;
+    // ios wakes the app now and then: whatsapp syncs in the background and notifies of new messages
+    [application setMinimumBackgroundFetchInterval:UIApplicationBackgroundFetchIntervalMinimum];
     [application registerUserNotificationSettings:[UIUserNotificationSettings settingsForTypes:types categories:nil]];
     return YES;
 }
@@ -68,6 +70,15 @@
 - (void)applicationWillEnterForeground:(UIApplication *)application {
     (void)application;
     [[WAEngine sharedEngine] applicationWillEnterForeground];
+}
+
+- (void)application:(UIApplication *)application performFetchWithCompletionHandler:(void (^)(UIBackgroundFetchResult result))completion {
+    (void)application;
+    void (^done)(UIBackgroundFetchResult) = [completion copy];
+    [[WAEngine sharedEngine] syncInBackground:^(BOOL notified) {
+        done(notified ? UIBackgroundFetchResultNewData : UIBackgroundFetchResultNoData);
+        [done release];
+    }];
 }
 
 - (void)applicationWillTerminate:(UIApplication *)application {

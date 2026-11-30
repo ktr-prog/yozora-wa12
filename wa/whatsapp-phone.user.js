@@ -25,11 +25,14 @@
     if (window.__yozorwa)
         return;
     window.__yozorwa = true;
-    var root = document.documentElement;
+    // the root element may not exist yet at document-start (whatsapp reloads itself into a new version): it is read
+    // when needed, and a stand-in takes the attributes until it is there
+    var standIn = document.createElement('html');
+    function R() { return document.documentElement || standIn; }
 
     // the app is hidden: whatsapp then sends its notifications and leaves new messages unread. the app sets the
     // attribute and sends visibilitychange (WAEngine.m, setHidden:)
-    var hidden = function () { return root.getAttribute('data-yz-hidden') === '1'; };
+    var hidden = function () { var element = document.documentElement; return !!element && element.getAttribute('data-yz-hidden') === '1'; };
     try {
         Object.defineProperty(Document.prototype, 'hidden', { configurable: true, get: function () { return hidden(); } });
         Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: function () { return hidden() ? 'hidden' : 'visible'; } });
@@ -84,6 +87,10 @@
         '#yz-tabs button[data-active] { color: #e9edef; background: #1c1c1c; }',
         // what a phone does not need in the list: the filter chips (all, unread, favourites, groups) and locked chats
         '[data-yz-hide] { display: none !important; }',
+        // no hover bubbles: a finger is not a mouse
+        '[role="tooltip"], [data-yz-tip] { display: none !important; }',
+        // the start screen ("loading your chats") black too
+        'html, body, #app, #app > div, #app > div > div { background-color: #000 !important; }',
         // true black for an oled screen: the big surfaces here, the colours of whatsapp's theme in #yz-oled (oled())
         '#app, #side, #pane-side, [data-yz="side"], [data-yz="main"], #main, #side header, #main header, #main footer { background-color: #000 !important; }',
         '#yz-tabs button > span:first-child { display: flex; width: 24px; height: 24px; align-items: center; justify-content: center; }',
@@ -102,7 +109,6 @@
         '#yz-back { position: fixed; left: 0; top: 0; width: 44px; height: 60px; z-index: 30; display: none; align-items: center; justify-content: center;',
         '  border: 0; margin: 0; padding: 0; background: transparent; color: #aebac1; -webkit-appearance: none; }',
         'html[data-yz-chat] #yz-back { display: flex; }',
-        'html:has([data-yz="extra"]) #yz-back { display: none; }',
         '#yz-back svg { width: 24px; height: 24px; }',
         // no scroll bars: the list and the chat scroll under the finger like the lists of ios
         '::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; background: transparent !important; }',
@@ -130,7 +136,9 @@
         var style = document.createElement('style');
         style.id = 'yz-style';
         style.textContent = CSS;
-        (document.head || root).appendChild(style);
+        var parent = document.head || document.documentElement;
+        if (parent)
+            parent.appendChild(style);
     }
 
     function viewport() {
@@ -210,23 +218,23 @@
         var side = document.getElementById('side');
         var main = document.getElementById('main');
         if (main) {
-            if (!root.hasAttribute('data-yz-chat'))
-                root.setAttribute('data-yz-chat', '');
-        } else if (root.hasAttribute('data-yz-chat'))
-            root.removeAttribute('data-yz-chat');
+            if (!R().hasAttribute('data-yz-chat'))
+                R().setAttribute('data-yz-chat', '');
+        } else if (R().hasAttribute('data-yz-chat'))
+            R().removeAttribute('data-yz-chat');
         if (!side) {
             // the login page: its code is there, or the button for a new one
             var landing = !!(document.querySelector('[data-ref]') || document.querySelector('canvas[aria-label]'));
-            if (landing !== root.hasAttribute('data-yz-landing')) {
+            if (landing !== R().hasAttribute('data-yz-landing')) {
                 if (landing)
-                    root.setAttribute('data-yz-landing', '');
+                    R().setAttribute('data-yz-landing', '');
                 else
-                    root.removeAttribute('data-yz-landing');
+                    R().removeAttribute('data-yz-landing');
             }
             return;
         }
-        if (root.hasAttribute('data-yz-landing'))
-            root.removeAttribute('data-yz-landing');
+        if (R().hasAttribute('data-yz-landing'))
+            R().removeAttribute('data-yz-landing');
         if (!found.row || !found.row.isConnected || !found.side.contains(side)) {
             var columns = findRow(side);
             if (!columns)
@@ -279,23 +287,31 @@
     var LOCKED = /^(gesperrte chats|locked chats)/i;
     function tidy(side) {
         var chips = [];
-        Array.prototype.forEach.call(side.querySelectorAll('button, [role="button"], [role="tab"]'), function (element) {
-            var text = (element.textContent || '').trim();
-            if (text.length > 40 || element.hasAttribute('data-yz-hide'))
-                return;
+        var walker = document.createTreeWalker(side, NodeFilter.SHOW_TEXT, null, false);
+        for (var node = walker.nextNode(), n = 0; node && n < 4000; node = walker.nextNode(), ++n) {
+            var text = node.data.trim();
+            if (!text || text.length > 30)
+                continue;
+            var element = node.parentElement;
+            if (!element || element.closest('[data-yz-hide]'))
+                continue;
+            // the box around the words alone (an icon, a count): up while the text stays short
+            var box = element;
+            while (box.parentElement && box.parentElement !== side && (box.parentElement.textContent || '').trim().length <= text.length + 6)
+                box = box.parentElement;
             if (FILTERS.test(text))
-                chips.push(element);
+                chips.push(box);
             else if (LOCKED.test(text))
-                (element.closest('[role="listitem"], [role="row"]') || element).setAttribute('data-yz-hide', '');
-        });
+                box.setAttribute('data-yz-hide', '');
+        }
         if (chips.length < 2)
             return;
         // the row of chips: the smallest box that holds them all
-        var box = chips[0].parentElement;
-        while (box && box !== side && !chips.every(function (chip) { return box.contains(chip); }))
-            box = box.parentElement;
-        if (box && box !== side)
-            box.setAttribute('data-yz-hide', '');
+        var row = chips[0].parentElement;
+        while (row && row !== side && !chips.every(function (chip) { return row.contains(chip); }))
+            row = row.parentElement;
+        if (row && row !== side && (row.textContent || '').length < 200)
+            row.setAttribute('data-yz-hide', '');
     }
 
     // whatsapp's dark theme in true black: its colour variables that are near black become black, the dark grey of
@@ -340,7 +356,7 @@
             else if (l < 0.2)
                 rules.push(name + ': #141414 !important;');
         }
-        [root, document.body].forEach(function (element) {
+        [document.documentElement, document.body].forEach(function (element) {
             if (!element)
                 return;
             var style = getComputedStyle(element);
@@ -578,6 +594,30 @@
                 target.blur();
         }, 0);
     }, true);
+    // the header of the chat stays: whatever scrolled a box around it to show the field (the keyboard came) goes back
+    function keepHeader() {
+        var header = document.querySelector('#main header');
+        for (var box = header && header.parentElement; box; box = box.parentElement)
+            if (box.scrollTop)
+                box.scrollTop = 0;
+        if (window.scrollX || window.scrollY)
+            window.scrollTo(0, 0);
+    }
+    document.addEventListener('focusin', function () {
+        [0, 100, 300, 600, 1000].forEach(function (delay) { setTimeout(keepHeader, delay); });
+    }, true);
+    window.addEventListener('resize', function () { setTimeout(keepHeader, 50); });
+
+    // the chat list draws only the rows in sight and builds the others as they scroll in, which the interpreter does too
+    // slowly to keep up: the list says it is three screens tall, so whatsapp keeps the rows of the next screens built
+    try {
+        var clientHeight = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight');
+        Object.defineProperty(Element.prototype, 'clientHeight', { configurable: true, get: function () {
+            var height = clientHeight.get.call(this);
+            return this.id === 'pane-side' && height > 0 ? height * 3 : height;
+        } });
+    } catch (e) {}
+
     // and nothing scrolls the page itself
     window.addEventListener('scroll', function () {
         if (window.scrollX || window.scrollY)
@@ -645,7 +685,7 @@
         else
             setTimeout(function () { requestAnimationFrame(run); }, wait);
     }
-    new MutationObserver(schedule).observe(root, { childList: true, subtree: true });
+    new MutationObserver(schedule).observe(document, { childList: true, subtree: true });
     window.addEventListener('resize', schedule);
     document.addEventListener('DOMContentLoaded', schedule);
     addStyle();

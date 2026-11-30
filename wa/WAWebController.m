@@ -8,7 +8,7 @@
 // whatsapp's dark ground: the strips the page does not cover (the status bar, the home indicator, the moment before the
 // first frame) take it
 static UIColor *WAGroundColor(void) {
-    return [UIColor colorWithRed:0x11 / 255.0 green:0x1b / 255.0 blue:0x21 / 255.0 alpha:1];
+    return [UIColor blackColor];
 }
 
 static NSString *WALaunchPicturePath(void) {

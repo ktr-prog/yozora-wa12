@@ -53,5 +53,6 @@
     <key>CADisableMinimumFrameDurationOnPhone</key><true/>
     <!-- the folder of the app in the Files app and in the file sharing of itunes: Profile, Chats, Downloads -->
     <key>UIFileSharingEnabled</key><true/>
+    <key>UIBackgroundModes</key><array><string>fetch</string></array>
     <key>LSSupportsOpeningDocumentsInPlace</key><true/>
 </dict></plist>

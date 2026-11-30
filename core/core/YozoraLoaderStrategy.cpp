@@ -86,6 +86,46 @@ static String cache_key(const URL& url)
     key.setQuery(kept.toString());
     return key.string();
 }
+// a second address for the answers whose address changes with each version or each visit of whatsapp web: the scripts
+// of its workers (/static_resources/...?worker_type=..&__hs=..&__spin_r=..) and the module bundles of its bootloader
+// (/ajax/bootloader-endpoint/?modules=..&__hsi=..&__dyn=..). offline, a start that finds no exact copy takes the last
+// one stored under this address. a null string for every other address
+static String loose_key(const URL& url)
+{
+    if (!cache_first_mode.load(std::memory_order_relaxed) || !equalLettersIgnoringASCIICase(url.host(), "web.whatsapp.com"_s))
+        return { };
+    auto path = url.path();
+    const char* keep[3] = { nullptr, nullptr, nullptr };
+    if (path.startsWith("/static_resources/"_s))
+        keep[0] = "worker_type=";
+    else if (path.startsWith("/ajax/bootloader-endpoint/"_s)) {
+        keep[0] = "modules=";
+        keep[1] = "nb_modules=";
+    } else
+        return { };
+    StringBuilder kept;
+    for (auto part : url.query().toString().split('&')) {
+        bool wanted = false;
+        for (auto* name : keep)
+            wanted = wanted || (name && part.startsWith(String::fromLatin1(name)));
+        if (!wanted)
+            continue;
+        if (!kept.isEmpty())
+            kept.append('&');
+        kept.append(part);
+    }
+    return makeString("yozora-loose:"_s, url.protocol(), "://"_s, url.host(), path, '?', kept.toString());
+}
+
+static void store_copy(const URL& url, CachedResponse&& response)
+{
+    if (auto loose = loose_key(url); !loose.isNull()) {
+        CachedResponse copy = response;
+        YozoraHttpCache::store(loose, WTF::move(copy));
+    }
+    YozoraHttpCache::store(cache_key(url), WTF::move(response));
+}
+
 // the app hears of every load that failed (a cache miss offline, a network error): what an offline start is missing
 static std::atomic<void (*)(const char*)> failure_log { nullptr };
 
@@ -272,8 +312,17 @@ private:
     void send_lookup()
     {
         m_lookup = true;
-        YozoraHttpCache::lookup(cache_key(m_loader->url()),
-            [job = Ref { *this }](std::optional<CachedResponse>&& entry) mutable { job->cache_looked_up(WTF::move(entry)); });
+        URL url = m_loader->url();
+        YozoraHttpCache::lookup(cache_key(url),
+            [job = Ref { *this }, url](std::optional<CachedResponse>&& entry) mutable {
+                // offline and no exact copy: the last answer of the same kind (loose_key)
+                String loose = entry || !offline_mode.load(std::memory_order_relaxed) ? String() : loose_key(url);
+                if (loose.isNull())
+                    return job->cache_looked_up(WTF::move(entry));
+                YozoraHttpCache::lookup(loose, [job = WTF::move(job)](std::optional<CachedResponse>&& entry) mutable {
+                    job->cache_looked_up(WTF::move(entry));
+                });
+            });
     }
     // a redirect looks the next address up while the job keeps its slot, true when it waits for the disk
     bool check_cache()
@@ -524,7 +573,7 @@ private:
             YozoraHttpCache::mergeRevalidation(cached, parsed);
             log_cache("validated", loader->url());
             CachedResponse copy = cached;
-            YozoraHttpCache::store(cache_key(loader->url()), WTF::move(copy));
+            store_copy(loader->url(), WTF::move(copy));
             return replay(WTF::move(cached), false);
         }
         // a full answer replaces whatever was stored
@@ -582,7 +631,7 @@ private:
                 entry.body = WTF::move(m_store->body);
                 m_store.reset();
                 log_cache("stored", loader->url());
-                YozoraHttpCache::store(cache_key(loader->url()), WTF::move(entry));
+                store_copy(loader->url(), WTF::move(entry));
             }
             loader->didFinishLoading(metrics);
         }
