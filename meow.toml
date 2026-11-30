@@ -104,6 +104,7 @@ files = [
   "wa/WAEngine.m",
   "wa/WAWebController.m",
   "core/yozora_divdc3.c",
+  "core/yozora_home.c",
   "app/YZCertificates.m",
   "app/YZClassic.m",
   "app/YZColorPicker.m",
