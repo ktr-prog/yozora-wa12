@@ -30,7 +30,6 @@ extern NSString *const WAEngineSavedNotification;
     CFTimeInterval _lastProbe;
     BOOL _probing;
     BOOL _paused;
-    BOOL _fromStoredPage;
     BOOL _online;
     BOOL _loggedFailure;
     CFTimeInterval _lastNetworkCheck;

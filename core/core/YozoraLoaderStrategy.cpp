@@ -237,7 +237,8 @@ private:
         if (offline_mode.load(std::memory_order_relaxed) && m_cache_mode != YOZORA_CACHE_RELOAD) {
             m_cache_mode = YOZORA_CACHE_HISTORY;
             m_cache_only = true;
-        } else if (cache_first_mode.load(std::memory_order_relaxed) && m_cache_mode != YOZORA_CACHE_RELOAD)
+        } else if (cache_first_mode.load(std::memory_order_relaxed) && m_cache_mode != YOZORA_CACHE_RELOAD && m_loader->url().path().length() > 1)
+            // the root of a site is its document: asked for as usual while there is a network, so a new version of the app comes
             m_cache_mode = YOZORA_CACHE_HISTORY;
         return m_cache_mode != YOZORA_CACHE_RELOAD;
     }
@@ -501,7 +502,7 @@ private:
         RefPtr storingPage = loader->frame() ? loader->frame()->page() : nullptr;
         if (YozoraHttpCache::enabled() && !desktop_page(storingPage.get()) && YozoraHttpCache::allowsRequest(loader->request()) && parsed.expectedContentLength() <= YOZORA_HTTPCACHE_BODY_CAP) {
             StoreState state;
-            if (YozoraHttpCache::storableHeaders(parsed, state.headers))
+            if (YozoraHttpCache::storableHeaders(parsed, state.headers, cache_first_mode.load(std::memory_order_relaxed)))
                 m_store = WTF::move(state);
         }
         if (parsed.httpStatusCode() == 407)

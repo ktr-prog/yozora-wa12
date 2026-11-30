@@ -42,12 +42,6 @@ static NSString *WADirectory(NSSearchPathDirectory root, NSString *name, BOOL ba
     return directory;
 }
 
-// the html of whatsapp web as the server last gave it: the app starts from it without a network
-static NSString *WAStoredPagePath(void) {
-    NSString *directory = WADirectory(NSApplicationSupportDirectory, @"YozorWA", NO);
-    return directory ? [directory stringByAppendingPathComponent:@"web.whatsapp.com.html"] : nil;
-}
-
 // whether the phone has a way to the internet now (wifi or cellular), without asking a server
 static BOOL WAOnline(void) {
     struct sockaddr_in zero;
@@ -228,6 +222,8 @@ static void WALog(NSString *line) {
     if ([files fileExistsAtPath:oldProfile] && ![files fileExistsAtPath:profilePath])
         [files moveItemAtPath:oldProfile toPath:profilePath error:NULL];
     [files removeItemAtPath:[documents stringByAppendingPathComponent:@"Chats"] error:NULL];
+    [files removeItemAtPath:[[NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES) objectAtIndex:0]
+                                stringByAppendingPathComponent:@"YozorWA"] error:NULL];
 
     char failure[256] = {0};
     NSString *downloads = WADirectory(NSDocumentDirectory, @"Downloads", YES);
@@ -280,36 +276,23 @@ static void WALog(NSString *line) {
     return YES;
 }
 
-// the app starts like an installed one: the stored html at the address of whatsapp web, its scripts, styles, fonts and
-// pictures from the cache however old (cache first), the profile with the login and the synced chats. whatsapp then
-// connects and brings what is new. offline the same, and what is not stored fails at once instead of waiting. a stored
-// html older than a day is not used while online: the page comes from the server once, so whatsapp is never far behind
+// the app starts like an installed one. the engine keeps every answer of whatsapp (cache first): its scripts, styles,
+// fonts and pictures come from the disk however old, the network only for what is not stored. the document itself comes
+// from the server while there is a network, so a new version of whatsapp comes; offline it comes from the disk too, and
+// what is not stored fails at once. the profile holds the login and the chats whatsapp synced
 - (void)loadPage {
-    NSString *path = WAStoredPagePath();
-    NSData *stored = path ? [NSData dataWithContentsOfFile:path] : nil;
-    NSDate *storedAt = path ? [[[NSFileManager defaultManager] attributesOfItemAtPath:path error:NULL] fileModificationDate] : nil;
-    BOOL recent = storedAt && -[storedAt timeIntervalSinceNow] < 24 * 3600;
     _online = WAOnline();
     _lastNetworkCheck = CACurrentMediaTime();
     yozora_set_cache_first(1);
     yozora_set_offline(_online ? 0 : 1);
-    WALog([NSString stringWithFormat:@"app: load, %@, stored page %lu bytes%@", _online ? @"online" : @"offline", (unsigned long)[stored length],
-                                     recent ? @"" : @" (old or none)"]);
-    _fromStoredPage = [stored length] > 0 && (!_online || recent);
+    yozora_jit_info jit;
+    yozora_jit_info_read(&jit);
+    WALog([NSString stringWithFormat:@"app: load, %@; jit %s (asked %d, baseline %d, dfg %d, ftl %d)", _online ? @"online" : @"offline",
+                                     jit.active ? "on" : "off", jit.requested, jit.active, jit.dfg, jit.ftl]);
     _loadStarted = CACurrentMediaTime();
-    if (_fromStoredPage) {
-        if (yozora_core_load_html(_core, (const char *)[stored bytes], [stored length], [WAAddress UTF8String])) {
-            // a fresh html for the next start, while this one runs
-            if (_online)
-                [self storePageSoon];
-            return;
-        }
-        _fromStoredPage = NO;
-    }
     char failure[256] = {0};
     if (!yozora_core_load(_core, [WAAddress UTF8String], failure, sizeof failure))
-        NSLog(@"whatsapp: load refused: %s", failure);
-    [self storePageSoon];
+        WALog([NSString stringWithFormat:@"app: load refused: %s", failure]);
 }
 
 // the network comes and goes: the engine hears it, whatsapp reconnects on its own
@@ -323,28 +306,9 @@ static void WALog(NSString *line) {
     _online = online;
     yozora_set_offline(online ? 0 : 1);
     WALog(online ? @"app: the network is back" : @"app: the network is gone");
-    if (online)
-        [self storePageSoon];
-}
-
-// the html of the page, asked again at each start with a network, for the next start without one
-- (void)storePageSoon {
-    NSString *path = WAStoredPagePath();
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:WAAddress]
-                                                           cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:30];
-    NSString *agent = [[NSUserDefaults standardUserDefaults] stringForKey:@"WAUserAgent"];
-    [request setValue:[agent length] ? agent : WADefaultUserAgent forHTTPHeaderField:@"User-Agent"];
-    [request setValue:@"text/html" forHTTPHeaderField:@"Accept"];
-    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
-                                                                completionHandler:^(NSData *data, NSURLResponse *response, NSError *failure) {
-        NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *)response statusCode] : 0;
-        NSString *head = data ? [[[NSString alloc] initWithData:[data subdataWithRange:NSMakeRange(0, MIN([data length], (NSUInteger)4096))]
-                                                       encoding:NSUTF8StringEncoding] autorelease] : nil;
-        if (failure || status != 200 || [data length] < 1024 || [head rangeOfString:@"<html" options:NSCaseInsensitiveSearch].location == NSNotFound)
-            return;
-        [data writeToFile:path options:NSDataWritingAtomic error:NULL];
-    }];
-    [task resume];
+    // a start without a network that found nothing stored: now the page can come
+    if (online && _state == WAPageLoading && yozora_core_state(_core) == YOZORA_LOAD_FAILED)
+        [self reloadPage];
 }
 
 #pragma mark scripts
@@ -445,16 +409,9 @@ static void WALog(NSString *line) {
         yozora_core_answer_external(_core, opened);
     }
     yozora_load_state load = yozora_core_state(_core);
-    // no network on a page from the server: the stored one, when there is one, else another try in a while
-    if (load == YOZORA_LOAD_FAILED && _state != WAPageChats && CACurrentMediaTime() - _loadStarted > 5) {
-        NSString *path = WAStoredPagePath();
-        if (!_fromStoredPage && path && [[NSFileManager defaultManager] fileExistsAtPath:path]) {
-            NSData *stored = [NSData dataWithContentsOfFile:path];
-            _fromStoredPage = YES;
-            _loadStarted = CACurrentMediaTime();
-            yozora_core_load_html(_core, (const char *)[stored bytes], [stored length], [WAAddress UTF8String]);
-        } else if (CACurrentMediaTime() - _loadStarted > 15)
-            [self reloadPage];
+    // the page did not come (a network that dropped while it loaded, nothing stored yet): another try in a while
+    if (load == YOZORA_LOAD_FAILED && _state != WAPageChats && CACurrentMediaTime() - _loadStarted > 10) {
+        [self reloadPage];
         return;
     }
     if (load == YOZORA_LOAD_FAILED && !_loggedFailure) {

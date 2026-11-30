@@ -83,9 +83,10 @@ void yozora_set_economy_raster(int enabled);
 /* the phone has no network: every load that may use the http cache takes the stored copy however old, and a load with
    no stored copy fails at once. 0 is the normal use of the cache. any thread, takes effect for loads that start after */
 void yozora_set_offline(int offline);
-/* every load that may use the http cache takes a stored copy however old, and the network only when nothing is stored:
-   a web app whose files never change under one address starts from the disk and asks the server only for what is new.
-   0 is the normal use of the cache. any thread */
+/* the cache of one web app: every complete 200 answer to a GET is stored whatever its cache headers say, and every load
+   that may use the http cache takes a stored copy however old, the network only when nothing is stored, except the root
+   of a site (its document), which is asked for as usual while there is a network. with yozora_set_offline(1) the root
+   comes from the store too: the web app opens from the disk. 0 is the normal use of the cache. any thread */
 void yozora_set_cache_first(int enabled);
 /* 1 while tiles are out of date or at a lower scale than the page wants, so the picture is not final yet */
 int yozora_core_painting(yozora_core *core);

@@ -41,7 +41,8 @@ bool validatorsMatch(const ResourceRequest&, const CachedResponse&);
 yozora_cache_mode mode(const ResourceRequest&, bool history_load);
 yozora_cache_decision decide(const CachedResponse&, yozora_cache_mode);
 // false when the response is too large or unsafe to keep
-bool storableHeaders(const ResourceResponse&, Vector<char>& block);
+// every_answer stores a complete 200 whatever its cache headers say: the cache first mode of an app keeps the whole web app
+bool storableHeaders(const ResourceResponse&, Vector<char>& block, bool every_answer = false);
 bool addValidators(ResourceRequest&, const CachedResponse&);
 void mergeRevalidation(CachedResponse&, const ResourceResponse& not_modified);
 // not_modified makes the answer a 304 without a body, for a page that holds the same copy

@@ -267,10 +267,12 @@ yozora_cache_decision decide(const CachedResponse& response, yozora_cache_mode m
     return yozora_cache_decide(&entry, mode, nowMilliseconds());
 }
 
-bool storableHeaders(const ResourceResponse& response, Vector<char>& block)
+bool storableHeaders(const ResourceResponse& response, Vector<char>& block, bool every_answer)
 {
     if (response.httpStatusCode() != 200 || !serialize(responseHeaders(response), block))
         return false;
+    if (every_answer)
+        return true;
     yozora_cache_policy policy;
     yozora_cache_policy_parse(200, block.span().data(), block.size(), &policy);
     return policy.storable;
