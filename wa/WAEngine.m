@@ -250,7 +250,6 @@ static void WALog(NSString *line) {
 - (BOOL)start:(NSString **)error {
     if (_core)
         return YES;
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     NSFileManager *files = [NSFileManager defaultManager];
     NSString *documents = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) objectAtIndex:0];
     NSString *library = [NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES) objectAtIndex:0];
