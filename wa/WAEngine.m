@@ -119,6 +119,41 @@ static NSString *WALiteral(NSString *text) {
     return [array length] > 2 ? [array substringWithRange:NSMakeRange(1, [array length] - 2)] : @"\"\"";
 }
 
+// Documents/Logs/YozorWA.log, in the Files app: what the page wrote to its console and what the app did, for a report.
+// at most about a megabyte, the older half goes
+static void WALog(NSString *line) {
+    static NSString *path;
+    static dispatch_queue_t queue;
+    if (!path) {
+        NSString *folder = WADirectory(NSDocumentDirectory, @"Logs", NO);
+        path = folder ? [[folder stringByAppendingPathComponent:@"YozorWA.log"] retain] : nil;
+        queue = dispatch_queue_create("whatsapp.log", DISPATCH_QUEUE_SERIAL);
+    }
+    if (!path || !line)
+        return;
+    NSDateFormatter *clock = [[[NSDateFormatter alloc] init] autorelease];
+    [clock setDateFormat:@"yyyy-MM-dd HH:mm:ss"];
+    NSString *text = [NSString stringWithFormat:@"%@ %@\n", [clock stringFromDate:[NSDate date]], line];
+    dispatch_async(queue, ^{
+        NSFileHandle *file = [NSFileHandle fileHandleForWritingAtPath:path];
+        if (!file) {
+            [[NSData data] writeToFile:path atomically:NO];
+            file = [NSFileHandle fileHandleForWritingAtPath:path];
+        }
+        unsigned long long size = [file seekToEndOfFile];
+        if (size > 1024 * 1024) {
+            [file closeFile];
+            NSData *all = [NSData dataWithContentsOfFile:path];
+            NSData *half = [all subdataWithRange:NSMakeRange([all length] / 2, [all length] - [all length] / 2)];
+            [half writeToFile:path atomically:YES];
+            file = [NSFileHandle fileHandleForWritingAtPath:path];
+            [file seekToEndOfFile];
+        }
+        [file writeData:[text dataUsingEncoding:NSUTF8StringEncoding]];
+        [file closeFile];
+    });
+}
+
 @interface WAEngine ()
 - (void)run:(NSString *)script completion:(void (^)(NSString *answer))completion;
 - (void)setState:(WAPageState)state;
@@ -215,7 +250,9 @@ static NSString *WALiteral(NSString *text) {
     options.text_zoom_percent = 100;
     options.block_third_party_cookies = 0;
     options.reduce_motion = 0;
-    options.web_fonts = 1;
+    // the fonts of whatsapp are not fetched and decoded: the page draws with the font of the app (Noto Sans, the style of
+    // the user script names it), which is in memory from the start
+    options.web_fonts = 0;
     options.dark_appearance = 1;
     options.webgl = 0;
     options.external_links = 1;
@@ -246,7 +283,12 @@ static NSString *WALiteral(NSString *text) {
 - (void)loadPage {
     NSString *path = WAStoredPagePath();
     NSData *stored = path ? [NSData dataWithContentsOfFile:path] : nil;
-    _fromStoredPage = !WAOnline() && [stored length] > 0;
+    _online = WAOnline();
+    _lastNetworkCheck = CACurrentMediaTime();
+    // offline, every load of the page takes what the cache holds and does not wait for the network
+    yozora_set_offline(_online ? 0 : 1);
+    WALog([NSString stringWithFormat:@"app: load, %@, stored page %lu bytes", _online ? @"online" : @"offline", (unsigned long)[stored length]]);
+    _fromStoredPage = !_online && [stored length] > 0;
     _loadStarted = CACurrentMediaTime();
     if (_fromStoredPage) {
         NSLog(@"whatsapp: offline, the stored page");
@@ -258,6 +300,21 @@ static NSString *WALiteral(NSString *text) {
     if (!yozora_core_load(_core, [WAAddress UTF8String], failure, sizeof failure))
         NSLog(@"whatsapp: load refused: %s", failure);
     [self storePageSoon];
+}
+
+// the network comes and goes: the engine hears it, whatsapp reconnects on its own
+- (void)watchNetwork {
+    if (CACurrentMediaTime() - _lastNetworkCheck < 2)
+        return;
+    _lastNetworkCheck = CACurrentMediaTime();
+    BOOL online = WAOnline();
+    if (online == _online)
+        return;
+    _online = online;
+    yozora_set_offline(online ? 0 : 1);
+    WALog(online ? @"app: the network is back" : @"app: the network is gone");
+    if (online)
+        [self storePageSoon];
 }
 
 // the html of the page, asked again at each start with a network, for the next start without one
@@ -338,6 +395,12 @@ static NSString *WALiteral(NSString *text) {
     if (state == _state)
         return;
     _state = state;
+    WALog([NSString stringWithFormat:@"app: the page shows %@", state == WAPageChats ? @"the chats" : (state == WAPageQR ? @"the login code" : @"nothing yet")]);
+    // linked or not, for the next start: the login screen of the app comes at once only when nothing is linked
+    if (state != WAPageLoading) {
+        [[NSUserDefaults standardUserDefaults] setBool:state == WAPageChats forKey:@"WALinked"];
+        [[NSUserDefaults standardUserDefaults] synchronize];
+    }
     [[NSNotificationCenter defaultCenter] postNotificationName:WAEngineStateNotification object:self];
 }
 
@@ -349,7 +412,11 @@ static NSString *WALiteral(NSString *text) {
         return;
     char line[1024];
     while (yozora_core_take_console(_core, line, sizeof line)) {
+        NSString *text = [NSString stringWithUTF8String:line];
+        if (text)
+            WALog([@"page: " stringByAppendingString:text]);
     }
+    [self watchNetwork];
     // the page may show notifications: yes. whatsapp sends them while the app is hidden (the hidden state of the user script)
     yozora_notification_request question;
     while (yozora_core_take_notification_request(_core, &question))
@@ -380,6 +447,12 @@ static NSString *WALiteral(NSString *text) {
             [self reloadPage];
         return;
     }
+    if (load == YOZORA_LOAD_FAILED && !_loggedFailure) {
+        _loggedFailure = YES;
+        const char *status = yozora_core_status(_core);
+        WALog([NSString stringWithFormat:@"app: the page did not load: %s", status ? status : "?"]);
+    } else if (load != YOZORA_LOAD_FAILED)
+        _loggedFailure = NO;
     if (_state == WAPageLoading && load == YOZORA_LOAD_COMPLETE && CACurrentMediaTime() - _loadStarted > WALoadPatience) {
         NSLog(@"whatsapp: the page did not come up, loading it again");
         [self reloadPage];
@@ -460,7 +533,8 @@ static NSString *WALiteral(NSString *text) {
     _collecting = YES;
     NSString *library = [[_userscripts copy] autorelease];
     NSString *script = [[_downloadScript copy] autorelease];
-    NSString *folder = WADirectory(NSDocumentDirectory, @"Downloads", YES);
+    NSString *downloads = WADirectory(NSDocumentDirectory, @"Downloads", YES);
+    NSString *pictures = WADirectory(NSDocumentDirectory, @"Pictures", YES);
     dispatch_async(_queue, ^{
         NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
         NSMutableArray *saved = [NSMutableArray array];
@@ -495,6 +569,7 @@ static NSString *WALiteral(NSString *text) {
                 }
                 [base64 appendString:text];
             }
+            NSString *folder = [[info objectForKey:@"folder"] isEqual:@"Pictures"] ? pictures : downloads;
             NSData *bytes = whole ? [[[NSData alloc] initWithBase64EncodedString:base64 options:NSDataBase64DecodingIgnoreUnknownCharacters] autorelease] : nil;
             NSString *name = [[[info objectForKey:@"name"] description] lastPathComponent];
             if (![name length] || [name isEqualToString:@"/"])
@@ -515,7 +590,7 @@ static NSString *WALiteral(NSString *text) {
                 for (int n = 2; [[NSFileManager defaultManager] fileExistsAtPath:target]; ++n)
                     target = [folder stringByAppendingPathComponent:[NSString stringWithFormat:@"%@ %d.%@", [name stringByDeletingPathExtension], n, [name pathExtension]]];
                 if ([bytes writeToFile:target atomically:YES])
-                    [saved addObject:[target lastPathComponent]];
+                    [saved addObject:[NSString stringWithFormat:@"%@/%@", [folder lastPathComponent], [target lastPathComponent]]];
             }
             // written or not usable, the pieces go: a broken file must not be read at every probe
             for (NSInteger i = 0; i < pieces; ++i)
@@ -527,6 +602,8 @@ static NSString *WALiteral(NSString *text) {
         NSArray *done = [saved copy];
         dispatch_async(dispatch_get_main_queue(), ^{
             _collecting = NO;
+            for (NSString *name in done)
+                WALog([@"app: saved " stringByAppendingString:name]);
             for (NSString *name in done)
                 [[NSNotificationCenter defaultCenter] postNotificationName:WAEngineSavedNotification object:self
                                                                   userInfo:[NSDictionary dictionaryWithObject:name forKey:@"name"]];

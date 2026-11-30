@@ -80,6 +80,9 @@ typedef struct {
 void yozora_set_options(const yozora_options *options);
 /* 1 paints tiles at one pixel for each point, the default keeps the screen scale while loading and scrolling */
 void yozora_set_economy_raster(int enabled);
+/* the phone has no network: every load that may use the http cache takes the stored copy however old, and a load with
+   no stored copy fails at once. 0 is the normal use of the cache. any thread, takes effect for loads that start after */
+void yozora_set_offline(int offline);
 /* 1 while tiles are out of date or at a lower scale than the page wants, so the picture is not final yet */
 int yozora_core_painting(yozora_core *core);
 /* the headless snapshot api flattens layer scenes into horizontal tiles; the native interface takes scenes directly */

@@ -108,10 +108,9 @@ static UIEdgeInsets WASafeInsets(UIView *view) {
     if (!core || size.width < 1 || size.height < 1 || CGSizeEqualToSize(size, _coreSize))
         return;
     _coreSize = size;
+    // the page lays itself out above the keyboard: whatsapp keeps its field at the bottom and the header of the chat at the
+    // top. revealing the field would scroll the whole page and push the header away
     yozora_core_resize(core, (unsigned)size.width, (unsigned)size.height, (float)([[UIScreen mainScreen] scale] * _page.rasterFactor));
-    // the field the person types in stays in sight above the keyboard
-    if (_keyboard > 0)
-        yozora_core_reveal_input(core);
 }
 
 - (void)keyboardWillChange:(NSNotification *)note {
@@ -139,7 +138,9 @@ static UIEdgeInsets WASafeInsets(UIView *view) {
 
 // the login screen of the app over the page while the page shows its code, gone with the chats
 - (void)showLinkIfNeeded {
-    BOOL wanted = [WAEngine sharedEngine].state == WAPageQR;
+    // and from the first frame when nothing is linked, so whatsapp's own login page is never seen
+    WAPageState state = [WAEngine sharedEngine].state;
+    BOOL wanted = state == WAPageQR || (state == WAPageLoading && ![[NSUserDefaults standardUserDefaults] boolForKey:@"WALinked"]);
     if (wanted && !_link_screen) {
         _link_screen = [[WALinkController alloc] init];
         [self addChildViewController:_link_screen];
@@ -166,8 +167,11 @@ static UIEdgeInsets WASafeInsets(UIView *view) {
 // a file of a chat is in Files: a short line at the bottom says so
 - (void)fileSaved:(NSNotification *)note {
     NSString *name = [[note userInfo] objectForKey:@"name"];
+    // the pictures the person sees are kept quietly, a download is said
+    if (![name hasPrefix:@"Downloads/"])
+        return;
     UILabel *toast = [[[UILabel alloc] init] autorelease];
-    toast.text = [NSString stringWithFormat:@"Saved to Files › YozorWA › Downloads\n%@", name ? name : @""];
+    toast.text = [NSString stringWithFormat:@"Saved to Files \u203a YozorWA \u203a Downloads\n%@", [name lastPathComponent]];
     toast.numberOfLines = 2;
     toast.font = [UIFont systemFontOfSize:14];
     toast.textColor = [UIColor colorWithRed:0xe9 / 255.0 green:0xed / 255.0 blue:0xef / 255.0 alpha:1];

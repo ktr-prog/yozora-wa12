@@ -15,7 +15,10 @@ it works on ios 12 because of the engine: whatsapp web needs a current browser, 
 - the style is a constructed style sheet (`adoptedStyleSheets`), which the content security policy of the page does not stop
 - hidden or shown: while the app is in the background the page reads `document.hidden` as true, so whatsapp sends its notifications and leaves new messages unread
 - dark: the engine reports the dark appearance and whatsapp follows the system theme by default
-- no scroll bars
+- no scroll bars, rows drawn while out of sight (`content-visibility` off), the page itself never scrolls (a focused field does not push the header of a chat away), the keyboard only for a touch on the field (whatsapp focuses it when a chat opens)
+- one font: Noto Sans, which the app brings (`wa/fonts`, Latin, Greek, Cyrillic). web fonts are off, so whatsapp's fonts are neither fetched nor decoded. the engine reads every font of its folder into memory at the start, so the fonts of ios are not an option: their folder holds hundreds of megabytes
+- its own login page is drawn out of sight: the login screen of the app replaces it
+- the pictures the person sees in a chat go to `Documents/Pictures` once each (a digest of each is remembered): whatsapp makes a blob address for every picture it decrypts, the script sends jpeg and png over 40 KB to the download script. stickers stay out
 - downloads: whatsapp saves a picture, a video or a document as a link with a `blob:` address, which the engine cannot download. the script fetches the blob and posts it to `wa/whatsapp-downloads.user.js`, which runs in the world of the user scripts and keeps it as base64 values of the engine's user script storage (`dl:<token>:<n>`, then `dl:<token>:done`). the app reads them, writes `Documents/Downloads/<name>` (Files, YozorWA, Downloads) and deletes them
 
 when whatsapp changes its markup, the user script is the one file to look at.
@@ -27,6 +30,8 @@ when whatsapp changes its markup, the user script is the one file to look at.
 - the last screen: when the app is left, a picture of the screen goes to `Library/Caches/last-screen.jpg`. the next start shows it at once and fades it out as soon as the page has its chats or its code (30 seconds at most)
 - the html of whatsapp web: at each start with a network the app asks the server for it again and keeps it in `Library/Application Support/YozorWA`. without a network the app loads that html at the address of whatsapp web (`yozora_core_load_html`), so the page has its profile, and its scripts and styles come from the http cache: whatsapp opens with the chats it synced and says it is offline. the engine keeps no service workers between starts, this takes their place. a page from the server that fails is replaced by the stored one as well
 - the http cache holds 512 MB, the bytecode cache 192 MB
+- offline, `yozora_set_offline(1)` (an addition of this repository to the engine, `YozoraLoaderStrategy.cpp`) makes every load that may use the cache take the stored copy however old, and fail at once without one: whatsapp boots from the disk instead of waiting for a network that is not there. the app watches the network every two seconds and sets it back
+- `Documents/Logs/YozorWA.log`: what the page writes to its console and what the app does (loads, offline, saved files), for a report
 
 ## the app
 
@@ -48,7 +53,7 @@ meow test           # the user script on a small page shaped like whatsapp web, 
 
 `.github/workflows/wa-ipa.yml` builds on every push to main and prints what fills the binary. the engine trees are cached between runs: a change of `wa/`, `app/` or `tests/` builds in minutes, a change of `core/` or `scripts/` builds WebKit again.
 
-`core/Core.cmake` names a target `Yozora` that is never compiled: cmake computes the link line of the app from it (`scripts/export_link_line.py`). its source list must name files that exist, cmake checks them when it configures, which happens only when `core/` or `scripts/` change.
+`core/Core.cmake` names a target `Yozora` that is never compiled: cmake computes the link line of the app from it (`scripts/export_link_line.py`). it lists two files of the core that stay, cmake only checks that they exist.
 
 ## the folder of the app
 

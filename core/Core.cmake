@@ -134,14 +134,11 @@ function(yozora_add_core)
         target_link_options(yozora-render PRIVATE "LINKER:-dead_strip")
         # the app target cmake computes the link line of (scripts/export_link_line.py reads it for meow): the sources of the
         # whatsapp app, which meow compiles itself, the build of the libraries never compiles this target
+        # the app target cmake computes the link line of (scripts/export_link_line.py reads it for meow). the build of the
+        # libraries never compiles it and meow compiles the app itself, so it names two files of the core that stay: cmake
+        # only checks that the sources exist
         add_executable(Yozora
-            "${yozora_root}/wa/WAMain.m"
-            "${yozora_root}/wa/WAEngine.m"
-            "${yozora_root}/wa/WAStore.m"
-            "${yozora_root}/wa/WATheme.m"
-            "${yozora_root}/wa/WALinkController.m"
-            "${yozora_root}/wa/WAChatsController.m"
-            "${yozora_root}/wa/WAChatController.m"
+            "${yozora_root}/core/yozora_home.c"
             "${yozora_root}/core/yozora_divdc3.c")
         target_compile_options(Yozora PRIVATE -fno-objc-arc -Wall -Wextra -Werror)
         target_link_libraries(Yozora PRIVATE YozoraCore "-framework UIKit" "-framework QuartzCore" "-framework AVFoundation" "-framework CoreMedia" "-framework CoreGraphics" "-framework Foundation" "-framework CoreLocation" "-framework Security" "-lobjc")

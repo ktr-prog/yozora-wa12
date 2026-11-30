@@ -59,6 +59,9 @@ static HashSet<const Page*>& desktop_pages()
 // core thread only, like the loads that ask
 static bool desktop_page(const Page* page) { return page && desktop_pages().contains(page); }
 
+// yozora_set_offline: the interface knows the phone has no network. any thread sets it, the loads read it on the core thread
+static std::atomic<bool> offline_mode { false };
+
 static HashSet<const Page*>& history_pages()
 {
     static NeverDestroyed<HashSet<const Page*>> pages;
@@ -227,6 +230,12 @@ private:
         m_cache_mode = YozoraHttpCache::mode(m_loader->request(), history);
         // the offline policy is a request the page makes itself, and it fails when nothing is stored
         m_cache_only = m_loader->request().cachePolicy() == ResourceRequestCachePolicy::ReturnCacheDataDontLoad;
+        // no network: every stored copy is good however old, and what is not stored fails at once instead of waiting for
+        // a connection that is not there. a page that boots from the disk (a web app opened offline) gets its scripts
+        if (offline_mode.load(std::memory_order_relaxed) && m_cache_mode != YOZORA_CACHE_RELOAD) {
+            m_cache_mode = YOZORA_CACHE_HISTORY;
+            m_cache_only = true;
+        }
         return m_cache_mode != YOZORA_CACHE_RELOAD;
     }
     void send_lookup()
@@ -848,6 +857,11 @@ void installYozoraPlatformStrategies()
 {
     RELEASE_ASSERT(!hasPlatformStrategies());
     setPlatformStrategies(new YozoraPlatformStrategies);
+}
+
+extern "C" void yozora_set_offline(int offline)
+{
+    offline_mode.store(offline != 0, std::memory_order_relaxed);
 }
 
 void setYozoraHistoryLoad(const Page& page, bool active)

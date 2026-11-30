@@ -40,6 +40,13 @@
         // nothing wider than the phone: whatsapp sets minimum widths for a computer window
         'html, body, #app { min-width: 0 !important; max-width: 100vw !important; overflow: hidden !important; }',
         'html, body { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; overscroll-behavior: none; background: #111b21; }',
+        // the page itself never scrolls: a focused field must not push the header of the chat off the top
+        'html, body { position: fixed !important; left: 0 !important; top: 0 !important; right: 0 !important; bottom: 0 !important; height: 100% !important; }',
+        // rows are drawn even while they are out of sight: content-visibility skipped them, and they came in empty while
+        // the list moved
+        '#side *, #main *, [data-yz] { content-visibility: visible !important; }',
+        // whatsapp's own login page stays drawn (the app reads its code) but out of sight: the app shows its own
+        'html[data-yz-landing] #app { opacity: 0 !important; pointer-events: none !important; }',
         '[data-yz="row"] { display: flex !important; flex-direction: row !important; width: 100vw !important; max-width: 100vw !important; min-width: 0 !important;',
         '  left: 0 !important; top: 0 !important; margin: 0 !important; height: 100% !important; max-height: none !important; border-radius: 0 !important; box-shadow: none !important; }',
         '[data-yz="row"] > * { flex: none !important; }',
@@ -53,11 +60,13 @@
         '  max-width: none !important; min-width: 0 !important; z-index: 40 !important; }',
         // room for the back button at the left of the header of the chat
         'html[data-yz-chat] #main header { padding-left: 44px !important; }',
-        '#yz-back { position: fixed; left: 0; top: 0; width: 44px; height: 59px; z-index: 30; display: none; align-items: center; justify-content: center;',
+        '#yz-back { position: fixed; left: 0; top: 0; width: 44px; height: 60px; z-index: 30; display: none; align-items: center; justify-content: center;',
         '  border: 0; margin: 0; padding: 0; background: transparent; color: #aebac1; -webkit-appearance: none; }',
         'html[data-yz-chat] #yz-back { display: flex; }',
-        'html[data-yz-chat] #yz-back[data-yz-covered] { display: none; }',
+        'html:has([data-yz="extra"]) #yz-back { display: none; }',
         '#yz-back svg { width: 24px; height: 24px; }',
+        // one font, the one the app brings and the engine holds in memory: no web fonts to fetch and decode
+        'body, input, textarea, button, select, [contenteditable], [role="textbox"] { font-family: "Noto Sans", sans-serif !important; }',
         // no scroll bars: the list and the chat scroll under the finger like the lists of ios
         '::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; background: transparent !important; }',
         '* { scrollbar-width: none !important; }',
@@ -168,8 +177,19 @@
                 root.setAttribute('data-yz-chat', '');
         } else if (root.hasAttribute('data-yz-chat'))
             root.removeAttribute('data-yz-chat');
-        if (!side)
+        if (!side) {
+            // the login page: its code is there, or the button for a new one
+            var landing = !!(document.querySelector('[data-ref]') || document.querySelector('canvas[aria-label]'));
+            if (landing !== root.hasAttribute('data-yz-landing')) {
+                if (landing)
+                    root.setAttribute('data-yz-landing', '');
+                else
+                    root.removeAttribute('data-yz-landing');
+            }
             return;
+        }
+        if (root.hasAttribute('data-yz-landing'))
+            root.removeAttribute('data-yz-landing');
         if (!found.row || !found.row.isConnected || !found.side.contains(side)) {
             var columns = findRow(side);
             if (!columns)
@@ -203,12 +223,14 @@
             } else
                 mark(child, 'extra');
         });
-        placeBack(main);
+        placeBack();
     }
 
     var backButton = null;
 
-    function placeBack(main) {
+    // the button stands at the top left over the header of the chat; the style shows it while a chat is open and
+    // hides it under a panel. nothing is measured here: this runs while the lists scroll
+    function placeBack() {
         if (!document.body)
             return;
         if (!backButton) {
@@ -231,21 +253,6 @@
         }
         if (!backButton.isConnected)
             document.body.appendChild(backButton);
-        var header = main && main.querySelector('header');
-        if (header) {
-            var rect = header.getBoundingClientRect();
-            backButton.style.top = Math.max(0, rect.top) + 'px';
-            backButton.style.height = Math.max(44, rect.height) + 'px';
-        }
-        // a panel over the chat (contact info) has its own way back
-        var extra = document.querySelector('html[data-yz-chat] [data-yz="extra"]');
-        var covered = !!extra && extra.getBoundingClientRect().width > 0;
-        if (covered !== backButton.hasAttribute('data-yz-covered')) {
-            if (covered)
-                backButton.setAttribute('data-yz-covered', '');
-            else
-                backButton.removeAttribute('data-yz-covered');
-        }
     }
 
     function key(name) {
@@ -319,6 +326,75 @@
         if (anchor && handOver(anchor))
             event.preventDefault();
     }, true);
+
+    // the keyboard comes when the person touches the field, not when whatsapp focuses it on its own (it does on opening a
+    // chat): a focus inside the footer of the chat with no touch there just before is taken back
+    var lastFooterTouch = 0;
+    document.addEventListener('touchstart', function (event) {
+        var target = event.target;
+        if (target && target.closest && target.closest('#main footer'))
+            lastFooterTouch = Date.now();
+    }, true);
+    document.addEventListener('mousedown', function (event) {
+        var target = event.target;
+        if (target && target.closest && target.closest('#main footer'))
+            lastFooterTouch = Date.now();
+    }, true);
+    document.addEventListener('focusin', function (event) {
+        var target = event.target;
+        if (!target || !target.closest || !target.closest('#main footer') || Date.now() - lastFooterTouch < 1500)
+            return;
+        setTimeout(function () {
+            if (document.activeElement === target && Date.now() - lastFooterTouch >= 1500)
+                target.blur();
+        }, 0);
+    }, true);
+    // and nothing scrolls the page itself
+    window.addEventListener('scroll', function () {
+        if (window.scrollX || window.scrollY)
+            window.scrollTo(0, 0);
+    }, true);
+
+    // the pictures the person sees in a chat go to Files, like the photos the app of whatsapp keeps: whatsapp decrypts
+    // a picture into a blob and makes an address for it to show it. stickers (webp) and small pictures stay out, each
+    // picture once (a digest of its bytes is remembered)
+    var savedDigests = null;
+    function rememberSaved() {
+        if (!savedDigests) {
+            try { savedDigests = JSON.parse(localStorage.getItem('yozorwa-saved') || '[]'); } catch (e) { savedDigests = []; }
+        }
+        return savedDigests;
+    }
+    function savePicture(blob) {
+        if (!crypto || !crypto.subtle)
+            return;
+        blob.arrayBuffer().then(function (bytes) {
+            return crypto.subtle.digest('SHA-1', bytes);
+        }).then(function (digest) {
+            var hex = Array.prototype.map.call(new Uint8Array(digest), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+            var saved = rememberSaved();
+            if (saved.indexOf(hex) >= 0)
+                return;
+            saved.push(hex);
+            if (saved.length > 5000)
+                saved.splice(0, saved.length - 5000);
+            try { localStorage.setItem('yozorwa-saved', JSON.stringify(saved)); } catch (e) {}
+            var stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
+            var extension = blob.type === 'image/png' ? 'png' : 'jpg';
+            window.postMessage({ yozorwaDownload: true, folder: 'Pictures', name: 'WhatsApp ' + stamp + ' ' + hex.slice(0, 6) + '.' + extension, blob: blob }, '*');
+        }).catch(function () {});
+    }
+    try {
+        var createObjectURL = URL.createObjectURL;
+        URL.createObjectURL = function (object) {
+            var address = createObjectURL.apply(this, arguments);
+            try {
+                if (object && typeof object.size === 'number' && object.size > 40000 && /^image\/(jpeg|png)$/.test(object.type || ''))
+                    savePicture(object);
+            } catch (e) {}
+            return address;
+        };
+    } catch (e) {}
 
     // whatsapp redraws parts of the page all the time: the marks are checked once per frame at most
     var pending = false;

@@ -17,7 +17,8 @@ typedef enum {
 
 /* the state or the login code changed */
 extern NSString *const WAEngineStateNotification;
-/* a file the page downloaded is in Documents/Downloads: userInfo "name" */
+/* a file the page downloaded, or a picture the person saw, is in Documents: userInfo "name" is "Downloads/<file>" or
+   "Pictures/<file>" */
 extern NSString *const WAEngineSavedNotification;
 
 @interface WAEngine : NSObject {
@@ -30,6 +31,9 @@ extern NSString *const WAEngineSavedNotification;
     BOOL _probing;
     BOOL _paused;
     BOOL _fromStoredPage;
+    BOOL _online;
+    BOOL _loggedFailure;
+    CFTimeInterval _lastNetworkCheck;
     NSMutableArray *_popups;
     NSInteger _unread;
     NSString *_qrRef;
