@@ -185,85 +185,6 @@ static void WALog(NSString *line) {
 
 #pragma mark start
 
-// the fonts the core reads: the system font of the phone (san francisco, its text and display cuts) copied once from
-// /System/Library/Fonts, and the Noto Sans of the app. the core reads every font of its folder into memory at the start,
-// so the folder of ios itself is not an option: it holds hundreds of megabytes. copies are refreshed when ios updates
-// them (another size). nil when nothing of ios could be copied: the bundled folder then
-static NSString *WASystemFontFolder(void) {
-    NSString *folder = WADirectory(NSCachesDirectory, @"Fonts", NO);
-    NSString *bundled = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"fonts"];
-    if (!folder)
-        return nil;
-    NSFileManager *files = [NSFileManager defaultManager];
-    unsigned long long total = 0;
-    NSUInteger count = 0;
-    NSMutableSet *wanted = [NSMutableSet set];
-    for (NSString *name in [files contentsOfDirectoryAtPath:bundled error:NULL]) {
-        NSString *from = [bundled stringByAppendingPathComponent:name];
-        NSString *to = [folder stringByAppendingPathComponent:name];
-        if (![files fileExistsAtPath:to])
-            [files copyItemAtPath:from toPath:to error:NULL];
-        total += [[files attributesOfItemAtPath:from error:NULL] fileSize];
-        ++count;
-        [wanted addObject:name];
-    }
-    NSMutableArray *candidates = [NSMutableArray array];
-    NSString *root = @"/System/Library/Fonts";
-    NSMutableArray *places = [NSMutableArray arrayWithObject:root];
-    for (NSString *name in [files contentsOfDirectoryAtPath:root error:NULL]) {
-        BOOL directory = NO;
-        NSString *path = [root stringByAppendingPathComponent:name];
-        if ([files fileExistsAtPath:path isDirectory:&directory] && directory)
-            [places addObject:path];
-    }
-    for (NSString *place in places) {
-        for (NSString *name in [files contentsOfDirectoryAtPath:place error:NULL]) {
-            NSString *lower = [name lowercaseString];
-            NSString *extension = [lower pathExtension];
-            BOOL font = [extension isEqualToString:@"ttf"] || [extension isEqualToString:@"otf"] || [extension isEqualToString:@"ttc"];
-            BOOL sanFrancisco = [lower hasPrefix:@"sfui"] || [lower hasPrefix:@"sfpro"] || [lower hasPrefix:@"sf-pro"] || [lower hasPrefix:@".sfui"];
-            BOOL other = [lower rangeOfString:@"compact"].location != NSNotFound || [lower rangeOfString:@"rounded"].location != NSNotFound
-                || [lower rangeOfString:@"mono"].location != NSNotFound || [lower rangeOfString:@"condensed"].location != NSNotFound;
-            if (font && sanFrancisco && !other)
-                [candidates addObject:[place stringByAppendingPathComponent:name]];
-        }
-    }
-    // the text cuts first, they draw the messages
-    [candidates sortUsingComparator:^NSComparisonResult(NSString *one, NSString *two) {
-        BOOL first = [[[one lastPathComponent] lowercaseString] rangeOfString:@"text"].location != NSNotFound;
-        BOOL second = [[[two lastPathComponent] lowercaseString] rangeOfString:@"text"].location != NSNotFound;
-        if (first != second)
-            return first ? NSOrderedAscending : NSOrderedDescending;
-        return [one compare:two];
-    }];
-    NSUInteger copied = 0;
-    for (NSString *path in candidates) {
-        unsigned long long size = [[files attributesOfItemAtPath:path error:NULL] fileSize];
-        // the core takes 64 files and 64 MB in all, 32 MB a file
-        if (!size || size > 30ull * 1024 * 1024 || total + size > 56ull * 1024 * 1024 || count >= 60)
-            continue;
-        NSString *name = [path lastPathComponent];
-        if ([name hasPrefix:@"."])
-            name = [name substringFromIndex:1];
-        NSString *to = [folder stringByAppendingPathComponent:name];
-        if ([[files attributesOfItemAtPath:to error:NULL] fileSize] != size) {
-            [files removeItemAtPath:to error:NULL];
-            if (![files copyItemAtPath:path toPath:to error:NULL])
-                continue;
-        }
-        total += size;
-        ++count;
-        ++copied;
-        [wanted addObject:name];
-    }
-    // what an earlier start copied and this one does not want
-    for (NSString *name in [files contentsOfDirectoryAtPath:folder error:NULL]) {
-        if (![wanted containsObject:name])
-            [files removeItemAtPath:[folder stringByAppendingPathComponent:name] error:NULL];
-    }
-    return copied ? folder : nil;
-}
-
 // the user scripts of the app, installed again at every start so a new app brings its new scripts
 - (void)installUserscripts {
     NSString *library = WADirectory(NSLibraryDirectory, @"Userscripts", NO);
@@ -329,9 +250,7 @@ static NSString *WASystemFontFolder(void) {
     options.text_zoom_percent = 100;
     options.block_third_party_cookies = 0;
     options.reduce_motion = 0;
-    // the fonts of whatsapp are not fetched and decoded: the page draws with the font of the app (Noto Sans, the style of
-    // the user script names it), which is in memory from the start
-    options.web_fonts = 0;
+    options.web_fonts = 1;
     options.dark_appearance = 1;
     options.webgl = 0;
     options.external_links = 1;
@@ -344,14 +263,11 @@ static NSString *WASystemFontFolder(void) {
     NSString *resources = [[NSBundle mainBundle] resourcePath];
     NSString *bundledFonts = [resources stringByAppendingPathComponent:@"fonts"];
     NSString *certificates = [resources stringByAppendingPathComponent:@"ca-bundle.crt"];
-    NSString *systemFonts = WASystemFontFolder();
-    if (systemFonts) {
-        _core = yozora_core_create([systemFonts fileSystemRepresentation], [certificates fileSystemRepresentation], failure, sizeof failure);
-        WALog([NSString stringWithFormat:@"app: the system font of the phone %@", _core ? @"is in use" : [NSString stringWithFormat:@"was refused: %s", failure]]);
-    }
-    // a font of ios the core could not read: Noto Sans alone
-    if (!_core)
-        _core = yozora_core_create([bundledFonts fileSystemRepresentation], [certificates fileSystemRepresentation], failure, sizeof failure);
+    // the copies of the system font of an earlier build
+    [[NSFileManager defaultManager] removeItemAtPath:[[NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES) objectAtIndex:0]
+                                                         stringByAppendingPathComponent:@"Fonts"] error:NULL];
+    // the page draws with whatsapp's own fonts, from the cache; Noto Sans is the one the engine needs of its own
+    _core = yozora_core_create([bundledFonts fileSystemRepresentation], [certificates fileSystemRepresentation], failure, sizeof failure);
     if (!_core) {
         if (error)
             *error = [NSString stringWithFormat:@"the engine did not start: %s", failure];
@@ -364,22 +280,30 @@ static NSString *WASystemFontFolder(void) {
     return YES;
 }
 
-// online: the page from the server, its scripts from the cache. offline: the stored html at the address of whatsapp
-// web, so the page has its profile (the login, the synced chats) and its scripts come from the cache
+// the app starts like an installed one: the stored html at the address of whatsapp web, its scripts, styles, fonts and
+// pictures from the cache however old (cache first), the profile with the login and the synced chats. whatsapp then
+// connects and brings what is new. offline the same, and what is not stored fails at once instead of waiting. a stored
+// html older than a day is not used while online: the page comes from the server once, so whatsapp is never far behind
 - (void)loadPage {
     NSString *path = WAStoredPagePath();
     NSData *stored = path ? [NSData dataWithContentsOfFile:path] : nil;
+    NSDate *storedAt = path ? [[[NSFileManager defaultManager] attributesOfItemAtPath:path error:NULL] fileModificationDate] : nil;
+    BOOL recent = storedAt && -[storedAt timeIntervalSinceNow] < 24 * 3600;
     _online = WAOnline();
     _lastNetworkCheck = CACurrentMediaTime();
-    // offline, every load of the page takes what the cache holds and does not wait for the network
+    yozora_set_cache_first(1);
     yozora_set_offline(_online ? 0 : 1);
-    WALog([NSString stringWithFormat:@"app: load, %@, stored page %lu bytes", _online ? @"online" : @"offline", (unsigned long)[stored length]]);
-    _fromStoredPage = !_online && [stored length] > 0;
+    WALog([NSString stringWithFormat:@"app: load, %@, stored page %lu bytes%@", _online ? @"online" : @"offline", (unsigned long)[stored length],
+                                     recent ? @"" : @" (old or none)"]);
+    _fromStoredPage = [stored length] > 0 && (!_online || recent);
     _loadStarted = CACurrentMediaTime();
     if (_fromStoredPage) {
-        NSLog(@"whatsapp: offline, the stored page");
-        if (yozora_core_load_html(_core, (const char *)[stored bytes], [stored length], [WAAddress UTF8String]))
+        if (yozora_core_load_html(_core, (const char *)[stored bytes], [stored length], [WAAddress UTF8String])) {
+            // a fresh html for the next start, while this one runs
+            if (_online)
+                [self storePageSoon];
             return;
+        }
         _fromStoredPage = NO;
     }
     char failure[256] = {0};

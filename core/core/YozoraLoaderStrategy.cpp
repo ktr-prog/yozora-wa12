@@ -61,6 +61,8 @@ static bool desktop_page(const Page* page) { return page && desktop_pages().cont
 
 // yozora_set_offline: the interface knows the phone has no network. any thread sets it, the loads read it on the core thread
 static std::atomic<bool> offline_mode { false };
+// yozora_set_cache_first: a stored copy is used however old, the network only for what is not stored
+static std::atomic<bool> cache_first_mode { false };
 
 static HashSet<const Page*>& history_pages()
 {
@@ -235,7 +237,8 @@ private:
         if (offline_mode.load(std::memory_order_relaxed) && m_cache_mode != YOZORA_CACHE_RELOAD) {
             m_cache_mode = YOZORA_CACHE_HISTORY;
             m_cache_only = true;
-        }
+        } else if (cache_first_mode.load(std::memory_order_relaxed) && m_cache_mode != YOZORA_CACHE_RELOAD)
+            m_cache_mode = YOZORA_CACHE_HISTORY;
         return m_cache_mode != YOZORA_CACHE_RELOAD;
     }
     void send_lookup()
@@ -862,6 +865,11 @@ void installYozoraPlatformStrategies()
 extern "C" void yozora_set_offline(int offline)
 {
     offline_mode.store(offline != 0, std::memory_order_relaxed);
+}
+
+extern "C" void yozora_set_cache_first(int enabled)
+{
+    cache_first_mode.store(enabled != 0, std::memory_order_relaxed);
 }
 
 void setYozoraHistoryLoad(const Page& page, bool active)

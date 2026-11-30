@@ -30,7 +30,8 @@ struct Service {
     yozora_byte_budget pending { 0, 0 };
 };
 
-constexpr size_t pendingLimit = 4 * 1024 * 1024;
+// a web app loads dozens of scripts at its start: they all wait here for the disk, a response that finds the queue full is not stored
+constexpr size_t pendingLimit = 64 * 1024 * 1024;
 
 Service& service()
 {

@@ -14,7 +14,8 @@ extern "C" {
    "Name: value\r\n" lines without Set-Cookie and transfer headers */
 
 #define YOZORA_HTTPCACHE_HEADERS_CAP 16384
-#define YOZORA_HTTPCACHE_BODY_CAP (4 * 1024 * 1024)
+/* a web app ships script bundles of several megabytes, all of which must be stored for it to start without a network */
+#define YOZORA_HTTPCACHE_BODY_CAP (24 * 1024 * 1024)
 
 typedef struct yozora_httpcache yozora_httpcache;
 
