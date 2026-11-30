@@ -16,7 +16,8 @@
 //   data-yz="row"   the box that holds the columns side by side
 //   data-yz="side"  the column of the chat list (#side and its drawers: new chat, settings, profile)
 //   data-yz="main"  the column of the open chat (#main), or the picture whatsapp shows when none is open
-//   data-yz="rail"  the narrow bar of icons at the left (chats, status, channels, communities, settings)
+//   data-yz="rail"  the narrow bar of icons at the left (chats, status, channels, communities, calls, settings): hidden,
+//                   its buttons stand as tabs under the title of the list instead (#yz-tabs)
 //   data-yz="extra" a panel right of the chat (contact info, search in the chat, starred messages)
 // <html> carries data-yz-chat while a chat is open, data-yz-hidden="1" while the app is in the background
 (function () {
@@ -36,6 +37,26 @@
         Document.prototype.hasFocus = function () { return !hidden() && hasFocus.call(this); };
     } catch (e) {}
 
+    // the app starts whatsapp offline from its stored files: whatsapp must not wait for a network before it opens the
+    // chats it holds. it hears of the network through its own connection, which fails at once offline
+    try {
+        Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get: function () { return true; } });
+        window.addEventListener('offline', function (event) { event.stopImmediatePropagation(); }, true);
+    } catch (e) {}
+
+    // what the page shows while it starts, every 5 s until the chats are there: the log of the app tells where a start
+    // stops. only the start screen, never the chats
+    var started = Date.now();
+    var progress = setInterval(function () {
+        if (document.getElementById('side') || Date.now() - started > 300000) {
+            clearInterval(progress);
+            return;
+        }
+        var app = document.getElementById('app');
+        var text = app ? (app.innerText || '').replace(/\s+/g, ' ').slice(0, 100) : '(no #app)';
+        console.log('yozorwa: starting ' + Math.round((Date.now() - started) / 1000) + ' s, ' + document.scripts.length + ' scripts: ' + text);
+    }, 5000);
+
     var CSS = [
         // nothing wider than the phone: whatsapp sets minimum widths for a computer window
         'html, body, #app { min-width: 0 !important; max-width: 100vw !important; overflow: hidden !important; }',
@@ -53,7 +74,19 @@
         '[data-yz="side"], [data-yz="main"] { flex: 1 1 0 !important; width: auto !important; max-width: none !important; min-width: 0 !important; }',
         '[data-yz="side"] > *, [data-yz="main"] > * { max-width: none !important; min-width: 0 !important; }',
         // one column: the list, or the chat when one is open
-        'html[data-yz-chat] [data-yz="side"], html[data-yz-chat] [data-yz="rail"] { display: none !important; }',
+        'html[data-yz-chat] [data-yz="side"] { display: none !important; }',
+        // the rail is gone: its buttons are the tabs under the title of the list
+        '[data-yz="rail"] { display: none !important; }',
+        '#yz-tabs { display: flex; flex: none; justify-content: space-around; align-items: stretch; padding: 2px 4px 6px; background: #111b21;',
+        '  border-bottom: 1px solid #222d34; }',
+        '#yz-tabs button { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; border: 0; margin: 0;',
+        '  padding: 6px 2px; background: transparent; color: #aebac1; font: inherit; font-size: 11px; border-radius: 10px; -webkit-appearance: none; }',
+        '#yz-tabs button[data-active] { color: #e9edef; background: #202c33; }',
+        '#yz-tabs button > span:first-child { display: flex; width: 24px; height: 24px; align-items: center; justify-content: center; }',
+        '#yz-tabs svg { width: 24px; height: 24px; }',
+        '#yz-tabs button > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }',
+        // no transitions: each one repaints for its whole time, and the engine paints without a gpu path for most of them
+        '*, *::before, *::after { transition-duration: 0s !important; transition-delay: 0s !important; }',
         'html:not([data-yz-chat]) [data-yz="main"], html:not([data-yz-chat]) [data-yz="extra"] { display: none !important; }',
         // a panel beside the chat covers the screen, it has its own close button
         'html[data-yz-chat] [data-yz="extra"] { position: fixed !important; left: 0 !important; top: 0 !important; width: 100vw !important; height: 100% !important;',
@@ -222,6 +255,86 @@
                 mark(child, 'extra');
         });
         placeBack();
+        placeTabs();
+    }
+
+    // the tabs: one per button of the hidden rail (not the profile picture, not meta ai), with its icon and its label;
+    // a tap clicks the rail button, so whatsapp opens the list as it does on a computer
+    var tabs = null, tabsSignature = '';
+    function railButtons() {
+        var rail = document.querySelector('[data-yz="rail"]');
+        if (!rail)
+            return [];
+        return Array.prototype.filter.call(rail.querySelectorAll('button[aria-label], [role="button"][aria-label]'), function (button) {
+            var label = button.getAttribute('aria-label') || '';
+            if (button.querySelector('img') || /meta ai/i.test(label))
+                return false;
+            // a labelled box inside another labelled button is the same button
+            for (var up = button.parentElement; up && up !== rail; up = up.parentElement)
+                if (up.matches('button[aria-label], [role="button"][aria-label]'))
+                    return false;
+            return true;
+        });
+    }
+    function active(button) {
+        return ['aria-pressed', 'aria-selected', 'aria-current', 'data-active'].some(function (name) {
+            var value = button.getAttribute(name);
+            return value && value !== 'false';
+        }) || !!button.querySelector('[aria-pressed="true"], [aria-selected="true"]');
+    }
+    function placeTabs() {
+        var side = document.querySelector('[data-yz="side"]');
+        var buttons = railButtons();
+        if (!side || buttons.length < 2)
+            return;
+        var signature = buttons.map(function (b) { return b.getAttribute('aria-label'); }).join('|');
+        if (!tabs || signature !== tabsSignature) {
+            tabsSignature = signature;
+            if (!tabs) {
+                tabs = document.createElement('nav');
+                tabs.id = 'yz-tabs';
+            }
+            while (tabs.firstChild)
+                tabs.removeChild(tabs.firstChild);
+            buttons.forEach(function (button, index) {
+                var tab = document.createElement('button');
+                tab.type = 'button';
+                var icon = document.createElement('span');
+                var svg = button.querySelector('svg');
+                if (svg)
+                    icon.appendChild(svg.cloneNode(true));
+                var label = document.createElement('span');
+                label.textContent = button.getAttribute('aria-label');
+                tab.appendChild(icon);
+                tab.appendChild(label);
+                tab.addEventListener('click', function (event) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    var current = railButtons()[index];
+                    if (current)
+                        current.click();
+                    schedule();
+                }, true);
+                tabs.appendChild(tab);
+            });
+        }
+        buttons.forEach(function (button, index) {
+            var tab = tabs.children[index];
+            var on = active(button);
+            if (tab && on !== tab.hasAttribute('data-active')) {
+                if (on)
+                    tab.setAttribute('data-active', '');
+                else
+                    tab.removeAttribute('data-active');
+            }
+        });
+        // under the title of whatever list the column shows (chats, status, channels, calls)
+        var header = side.querySelector('header');
+        if (header && header.parentNode) {
+            if (tabs.parentNode !== header.parentNode || tabs.previousSibling !== header)
+                header.parentNode.insertBefore(tabs, header.nextSibling);
+        } else if (tabs.parentNode !== side)
+            side.insertBefore(tabs, side.firstChild);
     }
 
     var backButton = null;

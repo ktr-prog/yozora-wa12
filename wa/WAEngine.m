@@ -125,8 +125,11 @@ static void WALog(NSString *line) {
     }
     if (!path || !line)
         return;
-    NSDateFormatter *clock = [[[NSDateFormatter alloc] init] autorelease];
-    [clock setDateFormat:@"yyyy-MM-dd HH:mm:ss"];
+    static NSDateFormatter *clock;
+    if (!clock) {
+        clock = [[NSDateFormatter alloc] init];
+        [clock setDateFormat:@"yyyy-MM-dd HH:mm:ss"];
+    }
     NSString *text = [NSString stringWithFormat:@"%@ %@\n", [clock stringFromDate:[NSDate date]], line];
     dispatch_async(queue, ^{
         NSFileHandle *file = [NSFileHandle fileHandleForWritingAtPath:path];
@@ -399,9 +402,16 @@ static void WALoadFailed(const char *line) {
         return;
     char line[1024];
     while (yozora_core_take_console(_core, line, sizeof line)) {
+        // a message once per launch: whatsapp repeats some errors hundreds of times a second, and each line was a
+        // file write on the main thread
+        static NSMutableSet *seen;
+        if (!seen)
+            seen = [[NSMutableSet alloc] init];
         NSString *text = [NSString stringWithUTF8String:line];
-        if (text)
-            WALog([@"page: " stringByAppendingString:text]);
+        if (!text || [seen containsObject:text] || [seen count] > 400)
+            continue;
+        [seen addObject:text];
+        WALog([@"page: " stringByAppendingString:text]);
     }
     [self watchNetwork];
     // the page may show notifications: yes. whatsapp sends them while the app is hidden (the hidden state of the user script)

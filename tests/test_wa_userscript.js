@@ -41,6 +41,20 @@ class Element {
     descendants() { const out = []; const walk = (n) => n.children.forEach((c) => { out.push(c); walk(c); }); walk(this); return out; }
     querySelectorAll(selector) { return this.descendants().filter((e) => selector.split(',').some((part) => matches(e, part.trim()))); }
     querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+    matches(selector) { return selector.split(',').some((part) => matches(this, part.trim())); }
+    get firstChild() { return this.children[0] || null; }
+    get parentNode() { return this.parentElement; }
+    get previousSibling() { const p = this.parentElement; if (!p) return null; const i = p.children.indexOf(this); return i > 0 ? p.children[i - 1] : null; }
+    get nextSibling() { const p = this.parentElement; if (!p) return null; return p.children[p.children.indexOf(this) + 1] || null; }
+    removeChild(child) { this.children.splice(this.children.indexOf(child), 1); child.parentElement = null; return child; }
+    insertBefore(child, before) {
+        if (child.parentElement) child.parentElement.removeChild(child);
+        child.parentElement = this;
+        const i = before ? this.children.indexOf(before) : -1;
+        if (i < 0) this.children.push(child); else this.children.splice(i, 0, child);
+        return child;
+    }
+    cloneNode() { const c = new Element(this.tagName.toLowerCase(), this.attributes); this.children.forEach((k) => c.appendChild(k.cloneNode())); return c; }
     closest(selector) { for (let n = this; n; n = n.parentElement) if (matches(n, selector)) return n; return null; }
 }
 
@@ -84,7 +98,12 @@ function page(withChat, withInfo) {
     const body = html.appendChild(new Element('body', {}, { left: 0, top: 0, width: 1100, height: 800 }));
     const app = body.appendChild(new Element('div', { id: 'app' }, { left: 0, top: 0, width: 1100, height: 800 }));
     const shell = app.appendChild(new Element('div', {}, { left: 0, top: 0, width: 1100, height: 800 }));
-    shell.appendChild(new Element('header', {}, { left: 0, top: 0, width: 64, height: 800 }));
+    const rail = shell.appendChild(new Element('header', {}, { left: 0, top: 0, width: 64, height: 800 }));
+    for (const label of ['Chats', 'Status', 'Channels', 'Calls', 'Profile']) {
+        const button = rail.appendChild(new Element('button', { 'aria-label': label }));
+        button.appendChild(new Element(label === 'Profile' ? 'img' : 'svg'));
+        if (label === 'Chats') button.setAttribute('aria-pressed', 'true');
+    }
     const outer = shell.appendChild(new Element('div', {}, { left: 64, top: 0, width: 1036, height: 800 }));
     const row = outer.appendChild(new Element('div', {}, { left: 64, top: 0, width: 1036, height: 800 }));
     const sideColumn = row.appendChild(new Element('div', {}, { left: 64, top: 0, width: 400, height: 800 }));
@@ -127,6 +146,9 @@ function run(doc) {
         KeyboardEvent: class { constructor(type) { this.type = type; } },
         requestAnimationFrame: (fn) => frames.push(fn),
         setTimeout: () => 0,
+        setInterval: () => 0,
+        clearInterval() {},
+        Navigator: function Navigator() {},
     };
     vm.runInNewContext(source, context);
     while (frames.length)
@@ -185,6 +207,19 @@ check('the list alone marks the row, the list and the rail', () => {
     assert.strictEqual(doc.html.querySelector('header').getAttribute('data-yz'), 'rail');
     assert.ok(!doc.html.hasAttribute('data-yz-chat'));
     assert.strictEqual(documentObject.adoptedStyleSheets.length, 1, 'the style sheet is adopted');
+});
+
+check('the buttons of the rail as tabs in the list', () => {
+    const doc = page(false, false);
+    run(doc);
+    const tabs = doc.sideColumn.querySelector('#yz-tabs');
+    assert.ok(tabs, 'the tabs are in the list column');
+    assert.deepStrictEqual(tabs.children.map((t) => t.children[1].textContent), ['Chats', 'Status', 'Channels', 'Calls']);
+    assert.ok(tabs.children[0].hasAttribute('data-active'));
+    let clicked = false;
+    doc.html.querySelector('button[aria-label="Calls"]').addEventListener('click', () => { clicked = true; });
+    tabs.children[3].click();
+    assert.ok(clicked, 'a tab clicks its rail button');
 });
 
 check('an open chat with contact info', () => {
