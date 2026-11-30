@@ -3,7 +3,7 @@
 # app reaches meow as a response file (scripts/export_link_line.py). docs/whatsapp.md says what the app does
 #
 #   meow build              the ipa, build/ipa/YozorWA-arm64.ipa
-#   meow test               the test of the bridge, needs node
+#   meow test               the test of the user script, needs node
 #   meow plan wa-arm64      what is stale, runs nothing
 
 default = ["wa-ipa-arm64"]
@@ -83,8 +83,8 @@ inputs = ["core/core/*.mm", "core/**/*.c", "core/**/*.cpp", "core/**/*.h", "core
 outputs = ["build/arm64/link.rsp"]
 keep = true
 
-# the app: one hidden page of web.whatsapp.com under native chat screens, arm64 for ios 12. its own files and the engine
-# through link.rsp; in the ipa the binary, the bridge, one latin font (a subset of noto sans), the certificates, the icons
+# the app: web.whatsapp.com full screen in the layout of whatsapp-phone.user.js, arm64 for ios 12. its own files and the engine
+# through link.rsp; in the ipa the binary, the user script, one latin font (a subset of noto sans), the certificates, the icons
 # and the launch screen
 [target.wa-arm64]
 slices = ["arm64"]
@@ -97,15 +97,31 @@ entitlements = "wa/wa.entitlements"
 [target.wa-arm64.per_slice.arm64]
 ldflags = ["-Wl,-sdk_version,${SDK_V64_VERSION}"]
 [[target.wa-arm64.src]]
+# the app, then what it takes from the browser of yozora: the page view, the media players, the sheets of files,
+# lists and dates, and what those use
 files = [
   "wa/WAMain.m",
   "wa/WAEngine.m",
-  "wa/WAStore.m",
-  "wa/WATheme.m",
-  "wa/WALinkController.m",
-  "wa/WAChatsController.m",
-  "wa/WAChatController.m",
+  "wa/WAWebController.m",
   "core/yozora_divdc3.c",
+  "app/YZCertificates.m",
+  "app/YZClassic.m",
+  "app/YZColorPicker.m",
+  "app/YZControls.m",
+  "app/YZCrash.m",
+  "app/YZDialog.m",
+  "app/YZDownloadsController.m",
+  "app/YZMediaPlayer.m",
+  "app/YZMotion.m",
+  "app/YZPageView.m",
+  "app/YZSceneView.m",
+  "app/YZSettings.m",
+  "app/YZSheets.m",
+  "app/YZStore.m",
+  "app/YZStreamProxy.m",
+  "app/YZStrings.m",
+  "app/YZTheme.m",
+  "app/YZWaveSeekBar.m",
 ]
 
 [verify.wa-release-arm64]
@@ -132,8 +148,8 @@ from = "wa/Info.plist"
 to = "Info.plist"
 
 [[ipa.wa-ipa-arm64.file]]
-from = "wa/wa-bridge.js"
-to = "wa-bridge.js"
+from = "wa/whatsapp-phone.user.js"
+to = "whatsapp-phone.user.js"
 
 [[ipa.wa-ipa-arm64.file]]
 from = "wa/ca-bundle.crt"
@@ -187,7 +203,7 @@ to = "Icon-83.5@2x.png"
 from = "wa/LaunchScreen.storyboardc"
 to = "LaunchScreen.storyboardc"
 
-# the selectors of the bridge against a document shaped like whatsapp web, needs node
-[test.wa-bridge]
-run = ["node", "tests/test_wa_bridge.js"]
-inputs = ["wa/wa-bridge.js", "tests/test_wa_bridge.js"]
+# the user script of the phone layout against a small page shaped like whatsapp web, needs node
+[test.wa-userscript]
+run = ["node", "tests/test_wa_userscript.js"]
+inputs = ["wa/whatsapp-phone.user.js", "tests/test_wa_userscript.js"]

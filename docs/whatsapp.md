@@ -1,75 +1,61 @@
 # YozorWA
 
-YozorWA is a WhatsApp client for iphones and ipads on ios 12, made on the WebKit engine of [yozora](https://github.com/sqmrak/yozora). it opens one page, web.whatsapp.com, and never shows it. the person sees native screens, dark only: the login code, the list of chats, a chat with bubbles and a field to type in. what those screens show is read out of the hidden page, and what the person does there is done in the page. what was read is kept, so the app opens on the chats of the last time, with or without a connection, and the code shows only for a new login.
+YozorWA is WhatsApp for iphones and ipads on ios 12: web.whatsapp.com itself, full screen, on the WebKit engine of [yozora](https://github.com/sqmrak/yozora), fitted to a phone. there are no screens of its own that copy whatsapp: what is on the screen is the page, so it keeps working the way whatsapp web works when whatsapp changes it. the app changes how the page is laid out and keeps everything it can, so it starts like an app.
 
 it works on ios 12 because of the engine: whatsapp web needs a current browser, and the webkit 2.54.3 of yozora is one. the system webview of ios 12 is too old for it.
+
+## what it does to the page
+
+`wa/whatsapp-phone.user.js` is a user script in the Tampermonkey format. the app installs it at every start into the user script library of the engine (`Library/Userscripts`), and the engine runs it in the page before the scripts of whatsapp.
+
+- one column: the chat list, or the open chat. on a computer whatsapp shows them side by side; the script finds the columns by the ids whatsapp keeps (`#app`, `#side`, `#main`) and by where the boxes stand, never by class names, and marks them `data-yz="row" | "side" | "main" | "rail" | "extra"` for its style
+- a back button at the left of the header of a chat, and a swipe from the left edge of the screen: escape, which closes a chat in whatsapp, or the menu of the chat and its close item
+- the panels whatsapp opens beside a chat (contact info, search in the chat, starred messages) cover the screen
+- minimum widths of a computer window go, the viewport is the phone's, no zoom
+- the style is a constructed style sheet (`adoptedStyleSheets`), which the content security policy of the page does not stop
+- hidden or shown: while the app is in the background the page reads `document.hidden` as true, so whatsapp sends its notifications and leaves new messages unread
+- dark: the engine reports the dark appearance and whatsapp follows the system theme by default
+
+when whatsapp changes its markup, the user script is the one file to look at.
+
+## what is kept, and how it starts
+
+- the profile (`Documents/Profile`): cookies, local storage and indexeddb, where whatsapp keeps the keys of the linked device and the chats it has synced. the app opens linked; the code shows only when whatsapp asks for a new login
+- the http cache (256 MB) and the bytecode cache of javascriptcore (128 MB) in `Library/Caches`: the scripts, styles, fonts and pictures of whatsapp come from the disk after the first start, and its scripts are not compiled again
+- the last screen: when the app is left, a picture of the screen goes to `Library/Caches/last-screen.jpg`. the next start shows it at once and fades it out as soon as the page has its chats or its code (30 seconds at most)
+- the engine keeps no service workers between starts (they live in memory), so whatsapp web cannot open without a network; with the caches it needs little of it
+
+## the app
+
+- `wa/WAMain.m`: `main`, the jit start, the app delegate. the theme of the sheets that come from yozora is set dark
+- `wa/WAEngine.m`: the core, its caches and profile, the user script, the queues: notifications (allowed; posted as local notifications while the app is hidden), windows that links of messages open (their address goes to safari), links to other apps (tel:, mailto:), the unread count of the title ("(3) WhatsApp") on the badge of the icon, hidden and shown, the time a hidden app gets
+- `wa/WAWebController.m`: the page view of yozora edge to edge between the status bar and the home indicator or the keyboard, the core sized to it; lists of a select, files to attach (photos, the files app), dates and colors with the sheets of yozora; voice messages and videos with its media players; the launch picture; the edge swipe
+- `app/`: the 18 files of the browser of yozora the page view, the players and the sheets need. dead strip leaves what is not called
+- `wa/Info.plist`, `wa/wa.entitlements`, `wa/icons` (`tools/make_wa_icons.py`), `wa/LaunchScreen.storyboardc` (dark), `wa/fonts` (latin noto sans: the page brings its own fonts, the engine wants one of its own), `wa/ca-bundle.crt`
 
 ## build
 
 ```bash
 meow build          # build/ipa/YozorWA-arm64.ipa
-meow test           # the bridge against a document without whatsapp, needs node
+meow test           # the user script on a small page shaped like whatsapp web, needs node
 ```
 
-`.github/workflows/wa-ipa.yml` builds the ipa on a github runner on every push to main: meow and its theos toolchain and sdks (ios 6.1 for armv7, the patched 16.5 for arm64), a current llvm, then `meow build`. the engine trees are cached between runs, so a change of `wa/` builds in minutes; a change of `core/` builds WebKit again (about 50 minutes). the run prints what fills the binary and the ipa.
+`.github/workflows/wa-ipa.yml` builds on every push to main and prints what fills the binary. the engine trees are cached between runs: a change of `wa/`, `app/` or `tests/` builds in minutes, a change of `core/` or `scripts/` builds WebKit again.
 
-arm64 only: every phone that runs ios 12 is arm64. the binary keeps the ios 7 floor of the arm64 slice, `wa/Info.plist` raises the floor of the app to 12.0.
-
-## the repository
-
-- `wa/`: the app. its objective-c, `wa-bridge.js`, `Info.plist`, the entitlements, the icons (`tools/make_wa_icons.py`), the dark launch screen, one latin font (a subset of noto sans: the hidden page needs a font to lay out its text, nobody sees it), the certificates the engine trusts
-- `core/`: the engine of yozora, its patches of WebKit and the descriptions of the archives it is built from
-- `scripts/`: the dependency and WebKit builds meow runs as steps
-- `tests/`, `tools/`: the files the cmake of the engine names (its probes), the test of the bridge and the icon script
-- `meow.toml`: the steps of the engine, then the target, check and ipa of the app
-
-## the parts
-
-- `wa/WAMain.m`: `main`, the jit start, the app delegate, the local notifications. a linked phone starts on the saved chats; the login screen comes only while nothing is linked
-- `wa/WAEngine.m`: the hidden core. 1100 by 1800 points at scale 1, so whatsapp lays out its computer layout (list and chat side by side) and keeps more chat rows in its document. a timer four times a second drains the queues of the core, a second, slower beat reads the page
-- `wa/WAStore.m`: `Documents/Chats`: linked or not, the chat list, the messages of every chat that was opened, the pictures of messages, the pictures of chats under the name of the chat
-- `wa/wa-bridge.js`: everything that knows the markup of whatsapp web. the engine sends it with one call after it to `yozora_core_run_script`, which runs it in an isolated world and gives back a json text
-- `wa/WALinkController.m`: the login code, drawn from the canvas of the page (or from its `data-ref` with `CIQRCodeGenerator` when the canvas cannot be read), the steps on the phone, a button for a new code when it expired
-- `wa/WAChatsController.m`: the chats, with pictures, unread counts, muted and pinned marks, a filter, pull to refresh. scrolling to the end scrolls the side bar of the page for the next rows. the menu copies a diagnostic report (the shape of the page with no text in it) for when whatsapp changed its markup
-- `wa/WAChatController.m`: one chat. the saved messages at once, the live ones when the page has the chat open. text, links, quotes, senders in groups, pictures (taken from the page through a canvas and kept), ticks. other kinds stand as a line (voice message, video, document, location)
-- `wa/WATheme.m`: the colors of whatsapp's dark theme
-
-## how it does things
-
-- reading: one call, `WA.snapshot`, gives the phase (loading, qr, syncing, ready, unsupported), the code, the rendered chat rows and the messages of the open chat. an answer equal to the last one changes nothing on the screen
-- linked: from the moment the code is scanned (the page starts syncing) the phone counts as linked and the chat screens come up. it stops counting as linked after a log out, or when the page shows a code three answers in a row, which is whatsapp ending the link; the saved chats of that account go then
-- opening a chat: three ways in turn, until one works: the core taps the middle of the row (a real click for the page), script events on the innermost box of the row, the row focused and enter pressed. a row out of the document is scrolled into it first. the chat counts as open when the page marks its row selected (`aria-selected`), its header shows the name, or another chat than the one before came up
-- the messages of a chat: the boxes with a `data-id` (true_ for own messages), else the classes `message-in` and `message-out`, else the copy lines (`data-pre-plain-text`) climbed up to their row. icons are read from `data-icon` and from the `title` of their svg (the newer markup: `ic-more-vert`, `msg-dblcheck`), and svg titles never count as text
-- sending: the bridge focuses the field of the page, the core types the text as keyboard input and presses return. a field that still holds the text after that gets a click on the send button. a line break inside a message is `execCommand('insertLineBreak')`
-- older messages: pulling past the top scrolls the list of the page to its top, whatsapp loads what came before
-- new messages: the unread count of a chat that rose since the last look is a banner while the app is shown and a local notification while it is hidden. the notifications of the page itself are allowed and dropped, so nothing is told twice
-- leaving a chat: the escape key is sent to the page, which closes the chat, so messages that come in while the person looks at the list stay unread
-- log out: the menu of the page, its log out item and the confirmation, so the phone forgets this device. when the page does not get there the profile is emptied at the next launch
+`core/Core.cmake` names a target `Yozora` that is never compiled: cmake computes the link line of the app from it (`scripts/export_link_line.py`). its source list must name files that exist, cmake checks them when it configures, which happens only when `core/` or `scripts/` change.
 
 ## the folder of the app
 
-the Files app (On My iPhone, YozorWA) and the file sharing of itunes show the documents of the app. ios shows an app its own folder only, not the file system of the phone.
-
-- `Profile`: cookies, local storage and indexeddb of the page, which hold the keys of the linked device. whoever copies this folder can read the account until the device is removed under linked devices on the phone. excluded from backups
-- `Chats`: the saved chats, messages and pictures of `WAStore`. excluded from backups, emptied by a log out
-- `Downloads`: files the page saves
-- `Library/Caches/WhatsAppHTTP` and `WhatsAppBytecode` (not shown): 48 MB each, the system may empty them
-
-an older version kept the profile in `Library/WhatsApp` and the store in `Library/Application Support/WhatsApp`; both move to the documents once, the login stays.
+the Files app (On My iPhone, YozorWA) shows `Documents`: `Profile` (whoever copies it can read the account until the device is removed under linked devices on the phone; not in backups) and `Downloads` (what the page saves). ios shows an app its own folder only.
 
 ## settings without a screen
 
 - `defaults write com.sqmrak.yozora.whatsapp WAUserAgent "..."`: another user agent. the default is safari 18 on a mac, which is what the engine is
-- `WAJitOff`: set by itself when a launch died while the jit started, the page then runs in the interpreter. remove it to try the jit again
+- `WAJitOff`: set by itself when a launch died while the jit started. remove it to try the jit again
 
 ## limits
 
-- ios lets a hidden app run for a few minutes. the page keeps receiving for that time, then the core holds still until the app is back. there are no push notifications: whatsapp sends those to the phone, not to a linked browser
-- the bridge follows the markup of whatsapp web, which changes without notice. when a part stops working, `wa/wa-bridge.js` is the one file to change; the diagnostic report of the menu (taken with a chat open) shows what the page looks like now
-- the native screens send text only. pictures, voice messages, calls, statuses, new chats with people who are not in the list, editing and reactions are done in whatsapp on the phone
-- sending needs the connection: offline the text stays in the field
-- the chat list holds the rows whatsapp has rendered plus those collected while scrolling; the filter searches those, not the whole account
-- links of a message open from the text of the bubble; a link that the page opens as a window is closed
-- the alerts and menus of ios 12 stay light: dark alerts came with ios 13
+- ios lets a hidden app run for a few minutes; then the page holds still until the app is back. there are no push notifications: whatsapp sends those to the phone, not to a linked browser
+- a voice message is recorded only if the engine gives the page a microphone; calls are not offered by whatsapp web in safari
 - a linked device that is not opened for about two weeks is logged out by whatsapp
-- the size: nearly all of the ipa is the engine (WebKit, JavaScriptCore, skia, icu with all of its data). the app's own files are a few hundred kilobytes
+- the size: nearly all of the ipa is the engine. in the build of 30 november 2026 the binary held 120 MB before packing: WebCore 42, the data of icu 33, JavaScriptCore 27, the rest under 4 each

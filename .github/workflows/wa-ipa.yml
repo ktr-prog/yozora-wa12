@@ -123,8 +123,8 @@ jobs:
       - name: the pinned downloads
         run: python3 .github/scripts/check_urls.py
 
-      - name: test of the bridge
-        run: node tests/test_wa_bridge.js
+      - name: test of the user script
+        run: node tests/test_wa_userscript.js
 
       - name: build the ipa
         run: meow build wa-ipa-arm64 -j 4
