@@ -5,7 +5,14 @@
 'use strict';
 const fs = require('fs');
 const [library, out] = process.argv.slice(2);
-const code = fs.readFileSync(library, 'utf8');
+// the package is an es module that ends in export{a as WebAssembly}: the export becomes assignments to module.exports
+const code = fs.readFileSync(library, 'utf8').replace(/export\s*\{([^}]*)\}\s*;?\s*$/, (all, names) =>
+    names.split(',').map((n) => n.trim()).filter(Boolean).map((n) => {
+        const [local, as] = n.split(/\s+as\s+/);
+        return `module.exports[${JSON.stringify(as || local)}]=${local};`;
+    }).join(''));
+if (/^\s*export\b|[;}]\s*export\s*[{*]/.test(code.slice(-400)))
+    throw new Error('an export polywasm has that this script does not turn into module.exports');
 const pkg = JSON.parse(fs.readFileSync(require('path').join(require('path').dirname(library), 'package.json'), 'utf8'));
 const install = `
 var YZ = (function () {
