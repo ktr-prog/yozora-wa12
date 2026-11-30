@@ -186,7 +186,7 @@ static void WALog(NSString *line) {
         return;
     [_userscripts release];
     _userscripts = [library copy];
-    for (NSString *name in [NSArray arrayWithObjects:@"whatsapp-phone.user", @"whatsapp-downloads.user", nil]) {
+    for (NSString *name in [NSArray arrayWithObjects:@"whatsapp-wasm.user", @"whatsapp-phone.user", @"whatsapp-downloads.user", nil]) {
         NSString *path = [[NSBundle mainBundle] pathForResource:name ofType:@"js"];
         NSData *source = path ? [NSData dataWithContentsOfFile:path] : nil;
         if (!source) {

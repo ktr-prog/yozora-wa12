@@ -3,3 +3,4 @@
 __pycache__/
 # apple artwork, not for redistribution (tools/make_emoji_font.py writes it)
 /app/fonts/AppleColorEmoji.ttf
+/wa/whatsapp-wasm.user.js

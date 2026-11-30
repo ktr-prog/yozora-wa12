@@ -157,6 +157,11 @@ to = "whatsapp-phone.user.js"
 from = "wa/whatsapp-downloads.user.js"
 to = "whatsapp-downloads.user.js"
 
+# written by tools/make_wasm_userscript.js in the workflow (polywasm from npm)
+[[ipa.wa-ipa-arm64.file]]
+from = "wa/whatsapp-wasm.user.js"
+to = "whatsapp-wasm.user.js"
+
 [[ipa.wa-ipa-arm64.file]]
 from = "wa/ca-bundle.crt"
 to = "ca-bundle.crt"

@@ -8,9 +8,6 @@
 #import "../app/YZSettings.h"
 #include "yozora_core.h"
 
-// the launch that sets this and does not clear it died while javascriptcore mapped its jit: the next one starts without
-static NSString *const WAJitStartingKey = @"WAJitStarting";
-static NSString *const WAJitOffKey = @"WAJitOff";
 
 @interface WAAppDelegate : UIResponder <UIApplicationDelegate> {
     UIWindow *_window;
@@ -88,27 +85,10 @@ static NSString *const WAJitOffKey = @"WAJitOff";
 int main(int argc, char **argv) {
     setenv("CFLOG_FORCE_STDERR", "1", 1);
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    // the jit is chosen once, while javascriptcore starts, and ios allows one executable mapping per process: this
-    // comes before anything else. a launch that died here last time starts in the interpreter from now on
-    // a new build tries the jit again: the crash that turned it off may be gone, and whatsapp needs it for webassembly
-    NSString *build = [NSString stringWithUTF8String:__DATE__ " " __TIME__];
-    if (![build isEqualToString:[defaults stringForKey:@"WAJitBuild"]]) {
-        [defaults removeObjectForKey:WAJitOffKey];
-        [defaults removeObjectForKey:WAJitStartingKey];
-        [defaults setObject:build forKey:@"WAJitBuild"];
-    }
-    if ([defaults boolForKey:WAJitStartingKey]) {
-        NSLog(@"whatsapp: the last launch ended while the jit started, the interpreter runs from now on");
-        [defaults setBool:YES forKey:WAJitOffKey];
-    }
-    [defaults setBool:YES forKey:WAJitStartingKey];
-    [defaults synchronize];
-    yozora_set_jit_requested([defaults boolForKey:WAJitOffKey] ? 0 : 1);
+    // no jit: a phone without a debugger or trollstore refuses the executable memory, and native webassembly without
+    // the jit crashed the interpreter entry. whatsapp gets its webassembly from whatsapp-wasm.user.js (polywasm) instead
+    yozora_set_jit_requested(0);
     yozora_initialize_javascript();
-    // javascriptcore started: a launch closed later than this is no reason to give the jit up
-    [defaults removeObjectForKey:WAJitStartingKey];
-    [defaults synchronize];
     int result = UIApplicationMain(argc, argv, nil, NSStringFromClass([WAAppDelegate class]));
     [pool drain];
     return result;

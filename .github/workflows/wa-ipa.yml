@@ -126,6 +126,19 @@ jobs:
       - name: test of the user script
         run: node tests/test_wa_userscript.js
 
+      # whatsapp web needs webassembly, which the engine has only with a jit: polywasm (MIT) runs it as javascript.
+      # npm checks the package against the hash of the registry
+      - name: webassembly without a jit
+        run: |
+          mkdir -p /tmp/polywasm && cd /tmp/polywasm
+          npm pack polywasm@0.2.0 --silent
+          tar xzf polywasm-0.2.0.tgz
+          ls package
+          cd "$GITHUB_WORKSPACE"
+          lib=/tmp/polywasm/package/index.min.js; [ -f "$lib" ] || lib=/tmp/polywasm/package/index.js
+          node tools/make_wasm_userscript.js "$lib" wa/whatsapp-wasm.user.js
+          node tests/test_wa_wasm.js
+
       - name: build the ipa
         run: meow build wa-ipa-arm64 -j 4
 
