@@ -63,6 +63,8 @@ static bool desktop_page(const Page* page) { return page && desktop_pages().cont
 static std::atomic<bool> offline_mode { false };
 // yozora_set_cache_first: a stored copy is used however old, the network only for what is not stored
 static std::atomic<bool> cache_first_mode { false };
+// the app hears of every load that failed (a cache miss offline, a network error): what an offline start is missing
+static std::atomic<void (*)(const char*)> failure_log { nullptr };
 
 static HashSet<const Page*>& history_pages()
 {
@@ -234,7 +236,8 @@ private:
         m_cache_only = m_loader->request().cachePolicy() == ResourceRequestCachePolicy::ReturnCacheDataDontLoad;
         // no network: every stored copy is good however old, and what is not stored fails at once instead of waiting for
         // a connection that is not there. a page that boots from the disk (a web app opened offline) gets its scripts
-        if (offline_mode.load(std::memory_order_relaxed) && m_cache_mode != YOZORA_CACHE_RELOAD) {
+        // a reload or a no-store fetch too: there is no network to ask
+        if (offline_mode.load(std::memory_order_relaxed)) {
             m_cache_mode = YOZORA_CACHE_HISTORY;
             m_cache_only = true;
         } else if (cache_first_mode.load(std::memory_order_relaxed) && m_cache_mode != YOZORA_CACHE_RELOAD && m_loader->url().path().length() > 1)
@@ -343,6 +346,10 @@ private:
             auto url = error.failingURL().string().utf8();
             auto description = error.localizedDescription().utf8();
             std::fprintf(stderr, "net: failed   %s (%d) %s\n", url.data(), error.errorCode(), description.data());
+        }
+        if (auto log = failure_log.load(std::memory_order_relaxed); log && !error.isCancellation()) {
+            auto line = makeString(error.errorCode(), ' ', error.failingURL().string().left(300), ' ', error.localizedDescription()).utf8();
+            log(line.data());
         }
         if (loader && !loader->reachedTerminalState())
             loader->didFail(error);
@@ -866,6 +873,11 @@ void installYozoraPlatformStrategies()
 extern "C" void yozora_set_offline(int offline)
 {
     offline_mode.store(offline != 0, std::memory_order_relaxed);
+}
+
+extern "C" void yozora_set_load_failure_log(void (*log)(const char* line))
+{
+    failure_log.store(log, std::memory_order_relaxed);
 }
 
 extern "C" void yozora_set_cache_first(int enabled)

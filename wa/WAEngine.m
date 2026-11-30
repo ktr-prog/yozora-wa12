@@ -276,6 +276,17 @@ static void WALog(NSString *line) {
     return YES;
 }
 
+// every load that failed, from the network threads: the log shows what an offline start is missing. 300 lines a start
+static int WAFailuresLogged;
+static void WALoadFailed(const char *line) {
+    NSString *text = [[NSString alloc] initWithUTF8String:line ? line : "?"];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (WAFailuresLogged++ < 300)
+            WALog([@"load failed: " stringByAppendingString:text ? text : @"?"]);
+        [text release];
+    });
+}
+
 // the app starts like an installed one. the engine keeps every answer of whatsapp (cache first): its scripts, styles,
 // fonts and pictures come from the disk however old, the network only for what is not stored. the document itself comes
 // from the server while there is a network, so a new version of whatsapp comes; offline it comes from the disk too, and
@@ -284,6 +295,8 @@ static void WALog(NSString *line) {
     _online = WAOnline();
     _lastNetworkCheck = CACurrentMediaTime();
     yozora_set_cache_first(1);
+    WAFailuresLogged = 0;
+    yozora_set_load_failure_log(WALoadFailed);
     yozora_set_offline(_online ? 0 : 1);
     yozora_jit_info jit;
     yozora_jit_info_read(&jit);
@@ -420,7 +433,8 @@ static void WALog(NSString *line) {
         WALog([NSString stringWithFormat:@"app: the page did not load: %s", status ? status : "?"]);
     } else if (load != YOZORA_LOAD_FAILED)
         _loggedFailure = NO;
-    if (_state == WAPageLoading && load == YOZORA_LOAD_COMPLETE && CACurrentMediaTime() - _loadStarted > WALoadPatience) {
+    // offline a new load brings nothing new: the page stays and the log tells what it waits for
+    if (_online && _state == WAPageLoading && load == YOZORA_LOAD_COMPLETE && CACurrentMediaTime() - _loadStarted > WALoadPatience) {
         NSLog(@"whatsapp: the page did not come up, loading it again");
         [self reloadPage];
         return;

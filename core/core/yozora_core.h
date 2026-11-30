@@ -88,6 +88,9 @@ void yozora_set_offline(int offline);
    of a site (its document), which is asked for as usual while there is a network. with yozora_set_offline(1) the root
    comes from the store too: the web app opens from the disk. 0 is the normal use of the cache. any thread */
 void yozora_set_cache_first(int enabled);
+/* log receives a line ("<code> <url> <description>") for every load that failed, a stored copy missing offline included.
+   it is called on the network threads. NULL stops it */
+void yozora_set_load_failure_log(void (*log)(const char *line));
 /* 1 while tiles are out of date or at a lower scale than the page wants, so the picture is not final yet */
 int yozora_core_painting(yozora_core *core);
 /* the headless snapshot api flattens layer scenes into horizontal tiles; the native interface takes scenes directly */
