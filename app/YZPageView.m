@@ -162,6 +162,7 @@ typedef struct {
 }
 
 - (void)dealloc {
+    [_keyboardBar release];
     [_startHandle release];
     [_endHandle release];
     [_menuTarget release];
@@ -1017,6 +1018,55 @@ typedef struct {
 
 // no spell check of the system either: it would compose English words behind the page's back
 - (UITextSpellCheckingType)spellCheckingType { return UITextSpellCheckingTypeNo; }
+
+// the keyboard of the dark app is dark
+- (UIKeyboardAppearance)keyboardAppearance {
+    return UIKeyboardAppearanceDark;
+}
+
+// a bar over the keyboard with one button that puts it away (and takes the focus from the field of the page)
+- (UIView *)inputAccessoryView {
+    if (!_keyboardBar) {
+        CGFloat width = [[UIScreen mainScreen] bounds].size.width;
+        _keyboardBar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 36)];
+        _keyboardBar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+        _keyboardBar.backgroundColor = [UIColor colorWithWhite:0.08 alpha:1];
+        UIButton *close = [UIButton buttonWithType:UIButtonTypeCustom];
+        close.frame = CGRectMake(width - 56, 0, 56, 36);
+        close.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+        // a chevron pointing down, drawn: no image file for one glyph
+        UIGraphicsBeginImageContextWithOptions(CGSizeMake(20, 12), NO, 0);
+        UIBezierPath *chevron = [UIBezierPath bezierPath];
+        [chevron moveToPoint:CGPointMake(2, 2)];
+        [chevron addLineToPoint:CGPointMake(10, 10)];
+        [chevron addLineToPoint:CGPointMake(18, 2)];
+        chevron.lineWidth = 2.2;
+        chevron.lineCapStyle = kCGLineCapRound;
+        chevron.lineJoinStyle = kCGLineJoinRound;
+        [[UIColor colorWithWhite:0.85 alpha:1] setStroke];
+        [chevron stroke];
+        UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+        UIGraphicsEndImageContext();
+        [close setImage:image forState:UIControlStateNormal];
+        close.accessibilityLabel = @"Hide keyboard";
+        [close addTarget:self action:@selector(hideKeyboard) forControlEvents:UIControlEventTouchUpInside];
+        [_keyboardBar addSubview:close];
+    }
+    return _keyboardBar;
+}
+
+- (void)hideKeyboard {
+    _tapTime = 0;
+    [self resignFirstResponder];
+    yozora_core *core = _core;
+    if (!core)
+        return;
+    // run_script waits for the core thread: off the main thread
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        char *answer = yozora_core_run_script(core, "(function(){var e=document.activeElement;if(e&&e.blur)e.blur();return '';})()");
+        free(answer);
+    });
+}
 
 - (UIKeyboardType)keyboardType {
     switch (_inputKind) {

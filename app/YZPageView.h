@@ -38,6 +38,7 @@
     UIView *_startHandle;
     UIView *_endHandle;
     UIView *_menuTarget;
+    UIView *_keyboardBar;
     BOOL _selectionActive;
     BOOL _selectionMenuWanted;
     CGPoint _selectionAnchor;
