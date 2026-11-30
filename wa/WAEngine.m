@@ -185,6 +185,85 @@ static void WALog(NSString *line) {
 
 #pragma mark start
 
+// the fonts the core reads: the system font of the phone (san francisco, its text and display cuts) copied once from
+// /System/Library/Fonts, and the Noto Sans of the app. the core reads every font of its folder into memory at the start,
+// so the folder of ios itself is not an option: it holds hundreds of megabytes. copies are refreshed when ios updates
+// them (another size). nil when nothing of ios could be copied: the bundled folder then
+static NSString *WASystemFontFolder(void) {
+    NSString *folder = WADirectory(NSCachesDirectory, @"Fonts", NO);
+    NSString *bundled = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"fonts"];
+    if (!folder)
+        return nil;
+    NSFileManager *files = [NSFileManager defaultManager];
+    unsigned long long total = 0;
+    NSUInteger count = 0;
+    NSMutableSet *wanted = [NSMutableSet set];
+    for (NSString *name in [files contentsOfDirectoryAtPath:bundled error:NULL]) {
+        NSString *from = [bundled stringByAppendingPathComponent:name];
+        NSString *to = [folder stringByAppendingPathComponent:name];
+        if (![files fileExistsAtPath:to])
+            [files copyItemAtPath:from toPath:to error:NULL];
+        total += [[files attributesOfItemAtPath:from error:NULL] fileSize];
+        ++count;
+        [wanted addObject:name];
+    }
+    NSMutableArray *candidates = [NSMutableArray array];
+    NSString *root = @"/System/Library/Fonts";
+    NSMutableArray *places = [NSMutableArray arrayWithObject:root];
+    for (NSString *name in [files contentsOfDirectoryAtPath:root error:NULL]) {
+        BOOL directory = NO;
+        NSString *path = [root stringByAppendingPathComponent:name];
+        if ([files fileExistsAtPath:path isDirectory:&directory] && directory)
+            [places addObject:path];
+    }
+    for (NSString *place in places) {
+        for (NSString *name in [files contentsOfDirectoryAtPath:place error:NULL]) {
+            NSString *lower = [name lowercaseString];
+            NSString *extension = [lower pathExtension];
+            BOOL font = [extension isEqualToString:@"ttf"] || [extension isEqualToString:@"otf"] || [extension isEqualToString:@"ttc"];
+            BOOL sanFrancisco = [lower hasPrefix:@"sfui"] || [lower hasPrefix:@"sfpro"] || [lower hasPrefix:@"sf-pro"] || [lower hasPrefix:@".sfui"];
+            BOOL other = [lower rangeOfString:@"compact"].location != NSNotFound || [lower rangeOfString:@"rounded"].location != NSNotFound
+                || [lower rangeOfString:@"mono"].location != NSNotFound || [lower rangeOfString:@"condensed"].location != NSNotFound;
+            if (font && sanFrancisco && !other)
+                [candidates addObject:[place stringByAppendingPathComponent:name]];
+        }
+    }
+    // the text cuts first, they draw the messages
+    [candidates sortUsingComparator:^NSComparisonResult(NSString *one, NSString *two) {
+        BOOL first = [[[one lastPathComponent] lowercaseString] rangeOfString:@"text"].location != NSNotFound;
+        BOOL second = [[[two lastPathComponent] lowercaseString] rangeOfString:@"text"].location != NSNotFound;
+        if (first != second)
+            return first ? NSOrderedAscending : NSOrderedDescending;
+        return [one compare:two];
+    }];
+    NSUInteger copied = 0;
+    for (NSString *path in candidates) {
+        unsigned long long size = [[files attributesOfItemAtPath:path error:NULL] fileSize];
+        // the core takes 64 files and 64 MB in all, 32 MB a file
+        if (!size || size > 30ull * 1024 * 1024 || total + size > 56ull * 1024 * 1024 || count >= 60)
+            continue;
+        NSString *name = [path lastPathComponent];
+        if ([name hasPrefix:@"."])
+            name = [name substringFromIndex:1];
+        NSString *to = [folder stringByAppendingPathComponent:name];
+        if ([[files attributesOfItemAtPath:to error:NULL] fileSize] != size) {
+            [files removeItemAtPath:to error:NULL];
+            if (![files copyItemAtPath:path toPath:to error:NULL])
+                continue;
+        }
+        total += size;
+        ++count;
+        ++copied;
+        [wanted addObject:name];
+    }
+    // what an earlier start copied and this one does not want
+    for (NSString *name in [files contentsOfDirectoryAtPath:folder error:NULL]) {
+        if (![wanted containsObject:name])
+            [files removeItemAtPath:[folder stringByAppendingPathComponent:name] error:NULL];
+    }
+    return copied ? folder : nil;
+}
+
 // the user scripts of the app, installed again at every start so a new app brings its new scripts
 - (void)installUserscripts {
     NSString *library = WADirectory(NSLibraryDirectory, @"Userscripts", NO);
@@ -263,9 +342,16 @@ static void WALog(NSString *line) {
     [self installUserscripts];
 
     NSString *resources = [[NSBundle mainBundle] resourcePath];
-    _core = yozora_core_create([[resources stringByAppendingPathComponent:@"fonts"] fileSystemRepresentation],
-                               [[resources stringByAppendingPathComponent:@"ca-bundle.crt"] fileSystemRepresentation],
-                               failure, sizeof failure);
+    NSString *bundledFonts = [resources stringByAppendingPathComponent:@"fonts"];
+    NSString *certificates = [resources stringByAppendingPathComponent:@"ca-bundle.crt"];
+    NSString *systemFonts = WASystemFontFolder();
+    if (systemFonts) {
+        _core = yozora_core_create([systemFonts fileSystemRepresentation], [certificates fileSystemRepresentation], failure, sizeof failure);
+        WALog([NSString stringWithFormat:@"app: the system font of the phone %@", _core ? @"is in use" : [NSString stringWithFormat:@"was refused: %s", failure]]);
+    }
+    // a font of ios the core could not read: Noto Sans alone
+    if (!_core)
+        _core = yozora_core_create([bundledFonts fileSystemRepresentation], [certificates fileSystemRepresentation], failure, sizeof failure);
     if (!_core) {
         if (error)
             *error = [NSString stringWithFormat:@"the engine did not start: %s", failure];

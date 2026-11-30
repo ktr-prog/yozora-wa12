@@ -65,8 +65,9 @@
         'html[data-yz-chat] #yz-back { display: flex; }',
         'html:has([data-yz="extra"]) #yz-back { display: none; }',
         '#yz-back svg { width: 24px; height: 24px; }',
-        // one font, the one the app brings and the engine holds in memory: no web fonts to fetch and decode
-        'body, input, textarea, button, select, [contenteditable], [role="textbox"] { font-family: "Noto Sans", sans-serif !important; }',
+        // the system font of the phone, which the app copies for the engine (san francisco, named as ios 12 to 14 name it),
+        // then the Noto Sans the app brings: fonts in memory from the start, no web fonts to fetch and decode
+        'body, input, textarea, button, select, [contenteditable], [role="textbox"] { font-family: ".SF UI Text", "SF UI Text", ".SF UI Display", ".SF UI", "SF Pro Text", ".SF Pro Text", "SF Pro", "Noto Sans", sans-serif !important; }',
         // no scroll bars: the list and the chat scroll under the finger like the lists of ios
         '::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; background: transparent !important; }',
         '* { scrollbar-width: none !important; }',
